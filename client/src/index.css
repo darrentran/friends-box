@@ -1,0 +1,209 @@
+@import "tailwindcss";
+
+:root {
+  --bg-deep: #121024;
+  --bg-elevated: #1c1936;
+  --bg-card: #242044;
+  --bg-card-hover: #2d2855;
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
+
+  --text-primary: #f7f6ff;
+  --text-secondary: #b9b4d9;
+  --text-muted: #847ea8;
+
+  --accent-coral: #ff5c8a;
+  --accent-orange: #ff8a3d;
+  --accent-yellow: #ffc947;
+  --accent-mint: #2ceaa3;
+  --accent-sky: #4ea8ff;
+  --accent-violet: #a970ff;
+
+  --font-display: 'Rubik', system-ui, -apple-system, sans-serif;
+  --font-ui: 'Rubik', system-ui, -apple-system, sans-serif;
+  --font-body: 'Rubik', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --shadow-card: 0 18px 40px rgba(7, 5, 19, 0.45);
+  --shadow-tile: 0 6px 0 rgba(9, 7, 22, 0.42);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  touch-action: manipulation;
+}
+
+/* Subtle party arcade backdrop: stage lights + festive confetti motif */
+.arcade-backdrop {
+  position: relative;
+  min-height: 100dvh;
+  background-color: var(--bg-deep);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360' viewBox='0 0 360 360' fill='none'%3E%3Cpath d='M36 48C42 42 50 52 56 46' stroke='%23FFC947' stroke-width='4' stroke-linecap='round' opacity='0.28'/%3E%3Ccircle cx='306' cy='62' r='5' stroke='%234EA8FF' stroke-width='3' opacity='0.28'/%3E%3Cpath d='M280 280L292 292M292 280L280 292' stroke='%23FF5C8A' stroke-width='4' stroke-linecap='round' opacity='0.26'/%3E%3Cpath d='M78 296L82 284L86 296L98 300L86 304L82 316L78 304L66 300Z' fill='%232CEAA3' opacity='0.24'/%3E%3Crect x='214' y='34' width='12' height='6' rx='3' transform='rotate(-28 214 34)' fill='%23FF8A3D' opacity='0.26'/%3E%3Crect x='46' y='176' width='11' height='11' rx='3' transform='rotate(24 46 176)' stroke='%23A970FF' stroke-width='3' opacity='0.24'/%3E%3Ccircle cx='324' cy='198' r='4' fill='%23FFC947' opacity='0.28'/%3E%3C/svg%3E"),
+    radial-gradient(circle at 12% 14%, rgba(255, 92, 138, 0.16), transparent 36%),
+    radial-gradient(circle at 88% 18%, rgba(78, 168, 255, 0.15), transparent 38%),
+    radial-gradient(circle at 52% 94%, rgba(255, 201, 71, 0.11), transparent 42%);
+  background-size: 360px 360px, auto, auto, auto;
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  font-weight: 900 !important;
+  letter-spacing: 0.015em;
+}
+
+.font-ui {
+  font-family: var(--font-ui);
+}
+
+.arcade-panel {
+  background: linear-gradient(180deg, rgba(36, 32, 68, 0.96), rgba(24, 21, 48, 0.96));
+  border: 1.5px solid var(--border-subtle);
+  box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.arcade-card {
+  background: rgba(34, 30, 64, 0.9);
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 24px rgba(8, 6, 20, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.btn-tactile {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  font-family: var(--font-ui);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  border: none;
+  cursor: pointer;
+  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1), filter 130ms ease, box-shadow 130ms ease;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.btn-tactile:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.05);
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.btn-tactile:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-primary-coral {
+  background: linear-gradient(135deg, #ff5c8a 0%, #ff8a3d 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 0 #b83358, 0 14px 28px rgba(255, 92, 138, 0.3);
+}
+
+.btn-primary-coral:active:not(:disabled) {
+  box-shadow: 0 2px 0 #b83358, 0 6px 14px rgba(255, 92, 138, 0.25);
+}
+
+.btn-primary-gold {
+  background: linear-gradient(135deg, #ffd152 0%, #ff9933 100%);
+  color: #1c1328;
+  box-shadow: 0 6px 0 #ba6512, 0 14px 28px rgba(255, 201, 71, 0.28);
+}
+
+.btn-primary-gold:active:not(:disabled) {
+  box-shadow: 0 2px 0 #ba6512, 0 6px 14px rgba(255, 201, 71, 0.2);
+}
+
+.btn-primary-mint {
+  background: linear-gradient(135deg, #3ef2b0 0%, #19c987 100%);
+  color: #0d211b;
+  box-shadow: 0 6px 0 #0d8257, 0 14px 28px rgba(44, 234, 163, 0.26);
+}
+
+.btn-primary-mint:active:not(:disabled) {
+  box-shadow: 0 2px 0 #0d8257, 0 6px 14px rgba(44, 234, 163, 0.2);
+}
+
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 0 rgba(8, 6, 20, 0.45);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.code-tile {
+  font-family: var(--font-display);
+  font-weight: 900;
+  color: #ffffff;
+  -webkit-text-stroke: 3.5px #1a1533;
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 #1a1533;
+  border: 2.5px solid #1a1533;
+  box-shadow: 0 5px 0 rgba(12, 8, 28, 0.55), inset 0 2px 0 rgba(255, 255, 255, 0.35);
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(8px);
+  }
+  70% {
+    transform: scale(1.03) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-pop-in {
+  animation: popIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.08);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.08);
+    opacity: 0;
+  }
+}
+
+.animate-ping-soft {
+  animation: pulseRing 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* Safe area helper for iOS notched phones */
+.safe-bottom {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}

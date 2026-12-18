@@ -1,0 +1,321 @@
+import express from 'express';
+import cors from 'cors';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Server } from 'socket.io';
+import type {
+  ClientToServerEvents,
+  ServerToClientEvents,
+} from '@friends-box/shared';
+import { RoomManager } from './roomManager.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT ?? 3001);
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+const httpServer = http.createServer(app);
+const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
+  cors: {
+    origin: true,
+    methods: ['GET', 'POST'],
+  },
+  pingInterval: 10000,
+  pingTimeout: 20000,
+});
+
+const rooms = new RoomManager();
+
+function getLocalLanAddress(): string | null {
+  const interfaces = os.networkInterfaces();
+  for (const entries of Object.values(interfaces)) {
+    if (!entries) continue;
+    for (const entry of entries) {
+      if (entry.family === 'IPv4' && !entry.internal) {
+        return entry.address;
+      }
+    }
+  }
+  return null;
+}
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, service: 'friends-box-server' });
+});
+
+app.get('/api/network-info', (_req, res) => {
+  res.json({
+    lanIp: getLocalLanAddress(),
+    port: PORT,
+  });
+});
+
+app.get('/api/rooms/:code', (req, res) => {
+  const state = rooms.getRoomState(req.params.code);
+  if (!state) {
+    res.status(404).json({ ok: false, error: 'Room not found' });
+    return;
+  }
+  res.json({ ok: true, room: state });
+});
+
+function broadcastState(code: string): void {
+  const state = rooms.getRoomState(code);
+  if (state) {
+    io.to(code).emit('room:state', state);
+  }
+}
+
+io.on('connection', (socket) => {
+  socket.on('host:create_room', (ack) => {
+    try {
+      const { room, hostToken } = rooms.createRoom(socket.id);
+      socket.join(room.code);
+      ack({ ok: true, data: { room, hostToken } });
+    } catch (err) {
+      ack({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to create room.',
+      });
+    }
+  });
+
+  socket.on('host:resume_room', ({ code, hostToken }, ack) => {
+    const result = rooms.resumeHost(socket.id, code, hostToken);
+    if (!result.ok) {
+      ack({ ok: false, error: result.error });
+      return;
+    }
+    socket.join(result.room.code);
+    ack({ ok: true, data: { room: result.room } });
+  });
+
+  socket.on('host:open_voting', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'host') {
+      ack?.({ ok: false, error: 'Only the host can perform this action.' });
+      return;
+    }
+    const result = rooms.openVoting(binding.code);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('host:launch_game', (payload, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'host') {
+      ack?.({ ok: false, error: 'Only the host can launch a game.' });
+      return;
+    }
+    const result = rooms.launchGame(binding.code, payload?.minigameId);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: { outcome: result.outcome } });
+  });
+
+  socket.on('host:return_to_lobby', (payload, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'host') {
+      ack?.({ ok: false, error: 'Only the host can change lobby phase.' });
+      return;
+    }
+    const result = rooms.returnToLobby(binding.code, Boolean(payload?.toVoting));
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('host:reset_votes', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'host') {
+      ack?.({ ok: false, error: 'Only the host can reset votes.' });
+      return;
+    }
+    const result = rooms.resetVotes(binding.code);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('host:kick_player', ({ playerId }, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'host') {
+      ack?.({ ok: false, error: 'Only the host can remove players.' });
+      return;
+    }
+    const removed = rooms.removePlayer(binding.code, playerId);
+    if (!removed) {
+      ack?.({ ok: false, error: 'Player not found.' });
+      return;
+    }
+    if (removed.removedSocketId) {
+      const targetSocket = io.sockets.sockets.get(removed.removedSocketId);
+      if (targetSocket) {
+        targetSocket.leave(binding.code);
+        targetSocket.emit('player:kicked', {
+          reason: 'You were removed from the lobby by the host.',
+        });
+      }
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('player:join_room', (payload, ack) => {
+    const result = rooms.joinRoom(socket.id, payload);
+    if (!result.ok) {
+      ack({ ok: false, error: result.error });
+      return;
+    }
+    socket.join(result.room.code);
+    broadcastState(result.room.code);
+    ack({ ok: true, data: { room: result.room, player: result.player } });
+  });
+
+  socket.on('player:cast_vote', ({ minigameId }, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Join a lobby before voting.' });
+      return;
+    }
+    const result = rooms.castVote(binding.code, binding.playerId, minigameId);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('player:vip_open_voting', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Not in a lobby.' });
+      return;
+    }
+    if (!rooms.isVip(binding.code, binding.playerId)) {
+      ack?.({ ok: false, error: 'Only the VIP player or host can open voting.' });
+      return;
+    }
+    const result = rooms.openVoting(binding.code);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('player:vip_launch_game', (payload, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Not in a lobby.' });
+      return;
+    }
+    if (!rooms.isVip(binding.code, binding.playerId)) {
+      ack?.({ ok: false, error: 'Only the VIP player or host can launch.' });
+      return;
+    }
+    const result = rooms.launchGame(binding.code, payload?.minigameId);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: { outcome: result.outcome } });
+  });
+
+  socket.on('player:vip_return_to_lobby', (payload, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Not in a lobby.' });
+      return;
+    }
+    if (!rooms.isVip(binding.code, binding.playerId)) {
+      ack?.({ ok: false, error: 'Only the VIP player or host can return to lobby.' });
+      return;
+    }
+    const result = rooms.returnToLobby(binding.code, Boolean(payload?.toVoting));
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('player:shell_ping', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Not in a lobby.' });
+      return;
+    }
+    const result = rooms.recordShellPing(binding.code, binding.playerId);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('player:leave_room', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: true, data: {} });
+      return;
+    }
+    rooms.removePlayer(binding.code, binding.playerId);
+    socket.leave(binding.code);
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('disconnect', () => {
+    const updated = rooms.handleDisconnect(socket.id);
+    if (updated) {
+      io.to(updated.code).emit('room:state', updated.room);
+    }
+  });
+});
+
+// Serve production client build when available
+const clientDist = path.resolve(__dirname, '../../client/dist');
+if (fs.existsSync(clientDist)) {
+  app.use(express.static(clientDist));
+  app.get('/{*path}', (_req, res) => {
+    res.sendFile(path.join(clientDist, 'index.html'));
+  });
+}
+
+setInterval(() => {
+  rooms.pruneStaleRooms();
+}, 1000 * 60 * 15).unref();
+
+httpServer.listen(PORT, () => {
+  const lan = getLocalLanAddress();
+  console.log(`[friends-box] Server listening on http://localhost:${PORT}`);
+  if (lan) {
+    console.log(`[friends-box] LAN address: http://${lan}:${PORT}`);
+  }
+});
