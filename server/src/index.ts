@@ -317,6 +317,70 @@ io.on('connection', (socket) => {
     ack?.({ ok: true, data: {} });
   });
 
+  socket.on('benchmark:reaction_tap', (payload, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Join a lobby to play.' });
+      return;
+    }
+    const res = rooms.submitBenchmarkReactionTap(binding.code, binding.playerId, payload);
+    if (!res.ok) {
+      ack?.({ ok: false, error: res.error });
+      return;
+    }
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('benchmark:typing_progress', (payload, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Join a lobby to play.' });
+      return;
+    }
+    const res = rooms.updateBenchmarkTyping(binding.code, binding.playerId, payload);
+    if (!res.ok) {
+      ack?.({ ok: false, error: res.error });
+      return;
+    }
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('benchmark:memory_update', (payload, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Join a lobby to play.' });
+      return;
+    }
+    const res = rooms.updateBenchmarkMemory(binding.code, binding.playerId, payload);
+    if (!res.ok) {
+      ack?.({ ok: false, error: res.error });
+      return;
+    }
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('benchmark:play_again', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding) {
+      ack?.({ ok: false, error: 'Not connected to a room.' });
+      return;
+    }
+    if (
+      binding.role === 'player' &&
+      (!binding.playerId || !rooms.isVip(binding.code, binding.playerId))
+    ) {
+      ack?.({ ok: false, error: 'Only the host or VIP can restart the game.' });
+      return;
+    }
+    const result = rooms.restartBenchmark(binding.code);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
   socket.on('player:leave_room', (ack) => {
     const binding = rooms.getBinding(socket.id);
     if (!binding || binding.role !== 'player' || !binding.playerId) {

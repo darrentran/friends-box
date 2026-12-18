@@ -140,5 +140,123 @@ export function MinigameIcon({ id, size = 48 }: MinigameIconProps) {
           </g>
         </svg>
       );
+
+    case 'reaction-time':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          {/* Stopwatch crown & button */}
+          <rect x="26" y="6" width="12" height="6" rx="3" fill="#FFC947" stroke="#1A1533" strokeWidth="3" />
+          <path d="M47 15L52 10" stroke="#2CEAA3" strokeWidth="4" strokeLinecap="round" />
+          {/* Stopwatch body */}
+          <circle cx="32" cy="36" r="21" fill="#2CEAA3" stroke="#1A1533" strokeWidth="3.4" />
+          <circle cx="32" cy="36" r="15" fill="#132D2B" stroke="#1A1533" strokeWidth="2.5" />
+          {/* Lightning / needle */}
+          <path
+            d="M34 24L25 37H33L30 48L40 34H32L34 24Z"
+            fill="#FFD447"
+            stroke="#1A1533"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <circle cx="11" cy="24" r="2.4" fill="#7DFFCA" />
+          <circle cx="54" cy="44" r="2.4" fill="#FFC947" />
+        </svg>
+      );
+
+    case 'visual-memory':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          {/* 3x3 grid of arcade tiles with lit memory targets */}
+          {[
+            [9, 9, true],
+            [25, 9, false],
+            [41, 9, true],
+            [9, 25, false],
+            [25, 25, true],
+            [41, 25, false],
+            [9, 41, false],
+            [25, 41, true],
+            [41, 41, false],
+          ].map(([x, y, lit], i) => (
+            <rect
+              key={i}
+              x={x as number}
+              y={y as number}
+              width="14"
+              height="14"
+              rx="4"
+              fill={lit ? '#FFFFFF' : '#2A3F66'}
+              stroke="#1A1533"
+              strokeWidth="2.8"
+            />
+          ))}
+          <rect x="25" y="25" width="14" height="14" rx="4" fill="#58C4FF" stroke="#1A1533" strokeWidth="2.8" />
+        </svg>
+      );
+
+    case 'typing-test':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          {/* Keyboard base */}
+          <rect x="6" y="18" width="52" height="32" rx="9" fill="#FFC947" stroke="#1A1533" strokeWidth="3.4" />
+          <rect x="9" y="21" width="46" height="24" rx="6" fill="#2A2348" stroke="#1A1533" strokeWidth="2.4" />
+          {/* Keys row 1 */}
+          <rect x="13" y="25" width="7" height="6" rx="2" fill="#FFFFFF" />
+          <rect x="23" y="25" width="7" height="6" rx="2" fill="#FFFFFF" />
+          <rect x="33" y="25" width="7" height="6" rx="2" fill="#2CEAA3" />
+          <rect x="43" y="25" width="8" height="6" rx="2" fill="#FFFFFF" />
+          {/* Spacebar row */}
+          <rect x="13" y="34" width="8" height="6" rx="2" fill="#FF8A3D" />
+          <rect x="23" y="34" width="18" height="6" rx="2" fill="#FFFFFF" />
+          <rect x="43" y="34" width="8" height="6" rx="2" fill="#FF5C8A" />
+          {/* Speed lines */}
+          <path d="M16 12H30M38 12H48" stroke="#FFE066" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'chimp-test':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          {/* Tile 1 */}
+          <rect x="8" y="10" width="21" height="21" rx="6" fill="#FF8A3D" stroke="#1A1533" strokeWidth="3" />
+          <text x="18.5" y="25.5" textAnchor="middle" fill="#FFFFFF" fontSize="14" fontWeight="900" fontFamily="Rubik, sans-serif">1</text>
+          {/* Tile 2 */}
+          <rect x="35" y="14" width="21" height="21" rx="6" fill="#FFD447" stroke="#1A1533" strokeWidth="3" />
+          <text x="45.5" y="29.5" textAnchor="middle" fill="#1A1533" fontSize="14" fontWeight="900" fontFamily="Rubik, sans-serif">2</text>
+          {/* Hidden white tile 3 */}
+          <rect x="16" y="36" width="21" height="21" rx="6" fill="#FFFFFF" stroke="#1A1533" strokeWidth="3" />
+          <text x="26.5" y="51.5" textAnchor="middle" fill="#1A1533" fontSize="14" fontWeight="900" fontFamily="Rubik, sans-serif">?</text>
+          <circle cx="48" cy="46" r="6" fill="#2CEAA3" stroke="#1A1533" strokeWidth="2.8" />
+        </svg>
+      );
+
+    case 'number-memory':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          {/* Glowing digit display card */}
+          <rect x="6" y="15" width="52" height="34" rx="10" fill="#A970FF" stroke="#1A1533" strokeWidth="3.4" />
+          <rect x="10" y="19" width="44" height="26" rx="7" fill="#1A1436" stroke="#1A1533" strokeWidth="2.4" />
+          <text x="32" y="38" textAnchor="middle" fill="#FFFFFF" fontSize="16" fontWeight="900" fontFamily="Rubik, sans-serif" letterSpacing="1.5">739</text>
+          <circle cx="15" cy="10" r="2.5" fill="#FFD447" />
+          <circle cx="49" cy="54" r="2.5" fill="#2CEAA3" />
+        </svg>
+      );
+
+    case 'sequence-memory':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          {/* 4 glowing sequence pads connected by path */}
+          <rect x="9" y="9" width="20" height="20" rx="6" fill="#FF5C8A" stroke="#1A1533" strokeWidth="3" />
+          <rect x="35" y="9" width="20" height="20" rx="6" fill="#FFFFFF" stroke="#1A1533" strokeWidth="3" />
+          <rect x="9" y="35" width="20" height="20" rx="6" fill="#2D2654" stroke="#1A1533" strokeWidth="3" />
+          <rect x="35" y="35" width="20" height="20" rx="6" fill="#FFC947" stroke="#1A1533" strokeWidth="3" />
+          {/* Sequence link dots */}
+          <path d="M19 19L45 19L45 45" stroke="#1A1533" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M19 19L45 19L45 45" stroke="#2CEAA3" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="19" cy="19" r="3.2" fill="#FFFFFF" stroke="#1A1533" strokeWidth="2" />
+          <circle cx="45" cy="19" r="3.2" fill="#FF5C8A" stroke="#1A1533" strokeWidth="2" />
+          <circle cx="45" cy="45" r="3.2" fill="#2CEAA3" stroke="#1A1533" strokeWidth="2" />
+        </svg>
+      );
   }
 }

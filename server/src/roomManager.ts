@@ -4,9 +4,11 @@ import {
   MAX_PLAYERS,
   MINIGAMES,
   ROOM_CODE_LENGTH,
+  isBenchmarkMinigame,
   isValidAvatarId,
   isValidMinigameId,
   type AvatarId,
+  type BenchmarkKind,
   type MinigameId,
   type Player,
   type RoomState,
@@ -14,6 +16,7 @@ import {
   type WordChainSubmitAck,
 } from '@friends-box/shared';
 import { WordChainGame } from './wordChainEngine.js';
+import { BenchmarkGame } from './benchmarkEngine.js';
 
 /** Unambiguous alphabet for readability across a living room (no I or O). */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -51,6 +54,7 @@ interface InternalRoom {
   lastVoteOutcome: VoteOutcome | null;
   shellPings: RoomState['shellPings'];
   wordChainGame: WordChainGame | null;
+  benchmarkGame: BenchmarkGame | null;
   createdAt: number;
   lastActivityAt: number;
 }
@@ -86,12 +90,28 @@ export class RoomManager {
       room.wordChainGame.dispose();
       room.wordChainGame = null;
     }
+    if (room.benchmarkGame) {
+      room.benchmarkGame.dispose();
+      room.benchmarkGame = null;
+    }
   }
 
   private startWordChain(room: InternalRoom): void {
     this.stopMinigame(room);
     const players = this.getOrderedPlayers(room);
     room.wordChainGame = new WordChainGame(players, {
+      rng: this.rng,
+      onStateChange: () => {
+        room.lastActivityAt = Date.now();
+        this.onRoomStateChange?.(room.code);
+      },
+    });
+  }
+
+  private startBenchmark(room: InternalRoom, kind: BenchmarkKind): void {
+    this.stopMinigame(room);
+    const players = this.getOrderedPlayers(room);
+    room.benchmarkGame = new BenchmarkGame(kind, players, {
       rng: this.rng,
       onStateChange: () => {
         room.lastActivityAt = Date.now();
@@ -134,6 +154,7 @@ export class RoomManager {
       lastVoteOutcome: room.lastVoteOutcome,
       shellPings: [...room.shellPings],
       wordChain: room.wordChainGame ? room.wordChainGame.getState() : null,
+      benchmark: room.benchmarkGame ? room.benchmarkGame.getState() : null,
       createdAt: room.createdAt,
     };
   }
@@ -175,6 +196,7 @@ export class RoomManager {
       lastVoteOutcome: null,
       shellPings: [],
       wordChainGame: null,
+      benchmarkGame: null,
       createdAt: now,
       lastActivityAt: now,
     };
@@ -252,6 +274,7 @@ export class RoomManager {
         playerId: existing.id,
       });
       room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
+      room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
 
       const { socketId: _s, ...publicPlayer } = existing;
       return { ok: true, room: this.toPublicState(room), player: publicPlayer };
@@ -282,6 +305,7 @@ export class RoomManager {
     this.ensureVip(room);
     this.socketBindings.set(socketId, { role: 'player', code, playerId });
     room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
+    room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
 
     const { socketId: _s, ...publicPlayer } = player;
     return { ok: true, room: this.toPublicState(room), player: publicPlayer };
@@ -413,6 +437,8 @@ export class RoomManager {
 
     if (outcome.winnerId === 'word-chain') {
       this.startWordChain(room);
+    } else if (isBenchmarkMinigame(outcome.winnerId)) {
+      this.startBenchmark(room, outcome.winnerId);
     }
 
     return { ok: true, room: this.toPublicState(room), outcome };
@@ -467,6 +493,72 @@ export class RoomManager {
     return { ok: true, room: this.toPublicState(room) };
   }
 
+  submitBenchmarkReactionTap(
+    code: string,
+    playerId: string,
+    payload: { roundNumber: number; reactionMs: number | null; falseStart?: boolean }
+  ): { ok: true } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room || !room.benchmarkGame) {
+      return { ok: false, error: 'No active benchmark match.' };
+    }
+    const res = room.benchmarkGame.submitReactionTap(playerId, payload);
+    if (res.ok) room.lastActivityAt = Date.now();
+    return res;
+  }
+
+  updateBenchmarkTyping(
+    code: string,
+    playerId: string,
+    payload: { typedText: string; elapsedMs: number; final?: boolean }
+  ): { ok: true } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room || !room.benchmarkGame) {
+      return { ok: false, error: 'No active benchmark match.' };
+    }
+    const res = room.benchmarkGame.updateTypingProgress(playerId, payload);
+    if (res.ok) room.lastActivityAt = Date.now();
+    return res;
+  }
+
+  updateBenchmarkMemory(
+    code: string,
+    playerId: string,
+    payload: {
+      levelCleared: number;
+      bestMetric: number;
+      lives: number;
+      score: number;
+      finished?: boolean;
+      detail?: string;
+    }
+  ): { ok: true } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room || !room.benchmarkGame) {
+      return { ok: false, error: 'No active benchmark match.' };
+    }
+    const res = room.benchmarkGame.updateMemoryProgress(playerId, payload);
+    if (res.ok) room.lastActivityAt = Date.now();
+    return res;
+  }
+
+  restartBenchmark(
+    code: string
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+    if (
+      room.phase !== 'in_game' ||
+      !room.activeMinigameId ||
+      !isBenchmarkMinigame(room.activeMinigameId)
+    ) {
+      return { ok: false, error: 'No benchmark game is active.' };
+    }
+    this.startBenchmark(room, room.activeMinigameId);
+    room.lastActivityAt = Date.now();
+    return { ok: true, room: this.toPublicState(room) };
+  }
+
   recordShellPing(
     code: string,
     playerId: string
@@ -512,6 +604,7 @@ export class RoomManager {
     room.lastActivityAt = Date.now();
     this.ensureVip(room);
     room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
+    room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
 
     return { room: this.toPublicState(room), removedSocketId };
   }
@@ -538,6 +631,7 @@ export class RoomManager {
         player.socketId = null;
         this.ensureVip(room);
         room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
+        room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
         return { code: room.code, room: this.toPublicState(room) };
       }
     }
@@ -562,6 +656,7 @@ export class RoomManager {
         player.socketId = null;
         this.ensureVip(room);
         room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
+        room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
       }
     }
   }

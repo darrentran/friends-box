@@ -135,12 +135,9 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
   }, [room, playerId]);
 
   const voteSummary = useMemo(() => {
-    const counts: Record<MinigameId, number> = {
-      'trivia-blitz': 0,
-      'sketch-mash': 0,
-      'hot-takes': 0,
-      'word-chain': 0,
-    };
+    const counts = Object.fromEntries(
+      MINIGAMES.map((g) => [g.id, 0])
+    ) as Record<MinigameId, number>;
     if (!room) return { counts, totalVotes: 0, leaders: [] as MinigameId[] };
 
     let totalVotes = 0;
@@ -578,8 +575,15 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
                         <MinigameIcon id={game.id} size={32} />
                       </div>
                       <div className="min-w-0">
-                        <div className="font-display text-lg font-bold text-white leading-tight">
-                          {game.title}
+                        <div className="flex items-center gap-1.5">
+                          <div className="font-display text-lg font-bold text-white leading-tight truncate">
+                            {game.title}
+                          </div>
+                          {game.status === 'ready' && (
+                            <span className="rounded-full bg-[#2CEAA3]/18 border border-[#2CEAA3]/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#2CEAA3] shrink-0">
+                              Playable
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs text-[#B9B4D9] truncate mt-0.5">
                           {game.tagline}

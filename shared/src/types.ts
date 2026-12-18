@@ -1,5 +1,5 @@
 import type { AvatarId } from './avatars.js';
-import type { MinigameId } from './minigames.js';
+import type { BenchmarkKind, MinigameId } from './minigames.js';
 
 export const MAX_PLAYERS = 16;
 export const ROOM_CODE_LENGTH = 4;
@@ -114,6 +114,70 @@ export interface WordChainSubmitAck {
   pointsAwarded: number;
 }
 
+export type BenchmarkPhase = 'countdown' | 'playing' | 'round_result' | 'game_over';
+
+export interface ReactionRoundResultEntry {
+  playerId: string;
+  playerName: string;
+  avatarId: AvatarId;
+  reactionMs: number | null;
+  falseStart: boolean;
+  timedOut: boolean;
+}
+
+export interface ReactionRoundState {
+  roundNumber: number;
+  totalRounds: number;
+  /** Server timestamp (ms) when screen flips from red to green */
+  goAt: number;
+  /** Server timestamp (ms) when the round times out */
+  roundEndsAt: number;
+  /** Players who already tapped or false-started this round */
+  tappedPlayerIds: string[];
+  /** Revealed results for the current/just-finished round */
+  results: ReactionRoundResultEntry[];
+}
+
+export interface BenchmarkPlayerState {
+  playerId: string;
+  name: string;
+  avatarId: AvatarId;
+  connected: boolean;
+  /** Normalized ranking score */
+  score: number;
+  /** Highest level / stage cleared */
+  level: number;
+  /** Headline stat (avg ms for reaction, Net WPM for typing, level/count/digits for memory) */
+  bestMetric: number | null;
+  /** Optional subtitle shown on leaderboard cards */
+  secondaryMetric: string | null;
+  lives: number;
+  maxLives: number;
+  /** 0..100 live progress bar (primarily for Typing Sprint) */
+  progressPct: number;
+  finished: boolean;
+  /** Per-round reaction results in ms (null if missed/false-start) */
+  reactionTimes: (number | null)[];
+  reactionFalseStarts: number;
+  typingAccuracy: number | null;
+  typingGrossWpm: number | null;
+  lastUpdateAt: number;
+}
+
+export interface BenchmarkState {
+  kind: BenchmarkKind;
+  phase: BenchmarkPhase;
+  seed: number;
+  passage: string | null;
+  phaseStartedAt: number;
+  phaseEndsAt: number;
+  phaseDurationMs: number;
+  serverNow: number;
+  reaction: ReactionRoundState | null;
+  players: BenchmarkPlayerState[];
+  winnerIds: string[];
+}
+
 export interface RoomState {
   code: string;
   phase: LobbyPhase;
@@ -125,6 +189,7 @@ export interface RoomState {
   lastVoteOutcome: VoteOutcome | null;
   shellPings: MinigamePing[];
   wordChain: WordChainState | null;
+  benchmark: BenchmarkState | null;
   createdAt: number;
 }
 
@@ -201,6 +266,27 @@ export interface ClientToServerEvents {
     ack?: (res: AckResponse<WordChainSubmitAck>) => void
   ) => void;
   'word_chain:play_again': (ack?: (res: AckResponse) => void) => void;
+
+  'benchmark:reaction_tap': (
+    payload: { roundNumber: number; reactionMs: number | null; falseStart?: boolean },
+    ack?: (res: AckResponse) => void
+  ) => void;
+  'benchmark:typing_progress': (
+    payload: { typedText: string; elapsedMs: number; final?: boolean },
+    ack?: (res: AckResponse) => void
+  ) => void;
+  'benchmark:memory_update': (
+    payload: {
+      levelCleared: number;
+      bestMetric: number;
+      lives: number;
+      score: number;
+      finished?: boolean;
+      detail?: string;
+    },
+    ack?: (res: AckResponse) => void
+  ) => void;
+  'benchmark:play_again': (ack?: (res: AckResponse) => void) => void;
 }
 
 export interface ServerToClientEvents {

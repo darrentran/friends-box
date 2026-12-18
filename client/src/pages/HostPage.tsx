@@ -108,12 +108,9 @@ export function HostPage({ onNavigate }: HostPageProps) {
   }, []);
 
   const voteStats = useMemo(() => {
-    const byGame: Record<MinigameId, Player[]> = {
-      'trivia-blitz': [],
-      'sketch-mash': [],
-      'hot-takes': [],
-      'word-chain': [],
-    };
+    const byGame = Object.fromEntries(
+      MINIGAMES.map((g) => [g.id, [] as Player[]])
+    ) as Record<MinigameId, Player[]>;
     if (!room) {
       return { byGame, totalVotes: 0, maxVotes: 0, leaders: [] as MinigameId[] };
     }
@@ -398,8 +395,8 @@ export function HostPage({ onNavigate }: HostPageProps) {
               </p>
             </div>
 
-            {/* 2x2 Minigame Voting Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
+            {/* Minigame Voting Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
               {MINIGAMES.map((game) => {
                 const voters = voteStats.byGame[game.id] ?? [];
                 const isLeader = voteStats.leaders.includes(game.id);
@@ -455,8 +452,15 @@ export function HostPage({ onNavigate }: HostPageProps) {
                           <p className="text-xs sm:text-sm text-[#C7C2E6] mt-1 m-0">
                             {game.tagline}
                           </p>
-                          <span className="inline-block mt-2 text-[11px] font-bold uppercase tracking-wider text-[#9A93C2] bg-black/25 rounded-full px-2.5 py-0.5">
-                            {game.minPlayers}–{game.maxPlayers} Players • Shell Ready
+                          <span
+                            className={`inline-block mt-2 text-[11px] font-bold uppercase tracking-wider rounded-full px-2.5 py-0.5 ${
+                              game.status === 'ready'
+                                ? 'text-[#2CEAA3] bg-[#2CEAA3]/15 border border-[#2CEAA3]/35'
+                                : 'text-[#9A93C2] bg-black/25'
+                            }`}
+                          >
+                            {game.minPlayers}–{game.maxPlayers} Players •{' '}
+                            {game.status === 'ready' ? 'Playable' : 'Coming Soon'}
                           </span>
                         </div>
                       </div>

@@ -7,6 +7,8 @@ import {
   type PlayerMinigameProps,
 } from './EmptyMinigameShell';
 import { WordChainHostView, WordChainPlayerView } from './WordChainGame';
+import { BenchmarkHostView } from './benchmark/BenchmarkHostView';
+import { BenchmarkPlayerView } from './benchmark/BenchmarkPlayerView';
 
 export interface MinigameModule {
   HostView: ComponentType<HostMinigameProps>;
@@ -34,5 +36,29 @@ export const MINIGAME_MODULES: Record<MinigameId, MinigameModule> = {
   'word-chain': {
     HostView: WordChainHostView,
     PlayerView: WordChainPlayerView,
+  },
+  'reaction-time': {
+    HostView: BenchmarkHostView,
+    PlayerView: BenchmarkPlayerView,
+  },
+  'visual-memory': {
+    HostView: BenchmarkHostView,
+    PlayerView: BenchmarkPlayerView,
+  },
+  'typing-test': {
+    HostView: BenchmarkHostView,
+    PlayerView: BenchmarkPlayerView,
+  },
+  'chimp-test': {
+    HostView: BenchmarkHostView,
+    PlayerView: BenchmarkPlayerView,
+  },
+  'number-memory': {
+    HostView: BenchmarkHostView,
+    PlayerView: BenchmarkPlayerView,
+  },
+  'sequence-memory': {
+    HostView: BenchmarkHostView,
+    PlayerView: BenchmarkPlayerView,
   },
 };
