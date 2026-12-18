@@ -43,12 +43,12 @@ export const MINIGAMES = [
   {
     id: 'word-chain',
     title: 'Word Chain',
-    tagline: 'Link words before the fuse runs out',
+    tagline: 'Simultaneous word rush, chaos prompts & math blitz before the fuse blows',
     minPlayers: 1,
     maxPlayers: 16,
     accent: '#4EA8FF',
     surface: '#1D2C4A',
-    status: 'template',
+    status: 'ready',
   },
 ] as const satisfies readonly MinigameDef[];
 

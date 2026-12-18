@@ -11,7 +11,9 @@ import {
   type Player,
   type RoomState,
   type VoteOutcome,
+  type WordChainSubmitAck,
 } from '@friends-box/shared';
+import { WordChainGame } from './wordChainEngine.js';
 
 /** Unambiguous alphabet for readability across a living room (no I or O). */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -48,6 +50,7 @@ interface InternalRoom {
   activeMinigameId: MinigameId | null;
   lastVoteOutcome: VoteOutcome | null;
   shellPings: RoomState['shellPings'];
+  wordChainGame: WordChainGame | null;
   createdAt: number;
   lastActivityAt: number;
 }
@@ -62,9 +65,39 @@ export class RoomManager {
   private readonly rooms = new Map<string, InternalRoom>();
   private readonly socketBindings = new Map<string, SocketBinding>();
   private readonly rng: () => number;
+  private readonly onRoomStateChange?: (code: string) => void;
 
-  constructor(rng: () => number = Math.random) {
+  constructor(
+    rng: () => number = Math.random,
+    onRoomStateChange?: (code: string) => void
+  ) {
     this.rng = rng;
+    this.onRoomStateChange = onRoomStateChange;
+  }
+
+  private getOrderedPlayers(room: InternalRoom): Player[] {
+    return Array.from(room.players.values())
+      .sort((a, b) => a.joinedAt - b.joinedAt)
+      .map(({ socketId: _ignored, ...player }) => player);
+  }
+
+  private stopMinigame(room: InternalRoom): void {
+    if (room.wordChainGame) {
+      room.wordChainGame.dispose();
+      room.wordChainGame = null;
+    }
+  }
+
+  private startWordChain(room: InternalRoom): void {
+    this.stopMinigame(room);
+    const players = this.getOrderedPlayers(room);
+    room.wordChainGame = new WordChainGame(players, {
+      rng: this.rng,
+      onStateChange: () => {
+        room.lastActivityAt = Date.now();
+        this.onRoomStateChange?.(room.code);
+      },
+    });
   }
 
   private generateCode(): string {
@@ -82,9 +115,7 @@ export class RoomManager {
   }
 
   private toPublicState(room: InternalRoom): RoomState {
-    const players: Player[] = Array.from(room.players.values())
-      .sort((a, b) => a.joinedAt - b.joinedAt)
-      .map(({ socketId: _ignored, ...player }) => player);
+    const players = this.getOrderedPlayers(room);
 
     const votes: Record<string, MinigameId> = {};
     for (const [playerId, minigameId] of room.votes.entries()) {
@@ -102,6 +133,7 @@ export class RoomManager {
       activeMinigameId: room.activeMinigameId,
       lastVoteOutcome: room.lastVoteOutcome,
       shellPings: [...room.shellPings],
+      wordChain: room.wordChainGame ? room.wordChainGame.getState() : null,
       createdAt: room.createdAt,
     };
   }
@@ -142,6 +174,7 @@ export class RoomManager {
       activeMinigameId: null,
       lastVoteOutcome: null,
       shellPings: [],
+      wordChainGame: null,
       createdAt: now,
       lastActivityAt: now,
     };
@@ -218,6 +251,7 @@ export class RoomManager {
         code,
         playerId: existing.id,
       });
+      room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
 
       const { socketId: _s, ...publicPlayer } = existing;
       return { ok: true, room: this.toPublicState(room), player: publicPlayer };
@@ -247,6 +281,7 @@ export class RoomManager {
     room.lastActivityAt = Date.now();
     this.ensureVip(room);
     this.socketBindings.set(socketId, { role: 'player', code, playerId });
+    room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
 
     const { socketId: _s, ...publicPlayer } = player;
     return { ok: true, room: this.toPublicState(room), player: publicPlayer };
@@ -273,6 +308,7 @@ export class RoomManager {
     const room = this.rooms.get(code);
     if (!room) return { ok: false, error: 'Room not found.' };
 
+    this.stopMinigame(room);
     room.phase = 'voting';
     room.activeMinigameId = null;
     room.lastVoteOutcome = null;
@@ -368,11 +404,16 @@ export class RoomManager {
       };
     }
 
+    this.stopMinigame(room);
     room.phase = 'in_game';
     room.activeMinigameId = outcome.winnerId;
     room.lastVoteOutcome = outcome;
     room.shellPings = [];
     room.lastActivityAt = Date.now();
+
+    if (outcome.winnerId === 'word-chain') {
+      this.startWordChain(room);
+    }
 
     return { ok: true, room: this.toPublicState(room), outcome };
   }
@@ -384,6 +425,7 @@ export class RoomManager {
     const room = this.rooms.get(code);
     if (!room) return { ok: false, error: 'Room not found.' };
 
+    this.stopMinigame(room);
     room.phase = toVoting ? 'voting' : 'lobby';
     room.activeMinigameId = null;
     room.lastVoteOutcome = null;
@@ -391,6 +433,37 @@ export class RoomManager {
     room.shellPings = [];
     room.lastActivityAt = Date.now();
 
+    return { ok: true, room: this.toPublicState(room) };
+  }
+
+  submitWordChainAnswer(
+    code: string,
+    playerId: string,
+    answer: string
+  ): { ok: true; data: WordChainSubmitAck; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+    if (room.phase !== 'in_game' || room.activeMinigameId !== 'word-chain' || !room.wordChainGame) {
+      return { ok: false, error: 'Word Chain is not active.' };
+    }
+    const result = room.wordChainGame.submitAnswer(playerId, answer);
+    if (!result.ok) {
+      return result;
+    }
+    room.lastActivityAt = Date.now();
+    return { ok: true, data: result.data, room: this.toPublicState(room) };
+  }
+
+  restartWordChain(
+    code: string
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+    if (room.phase !== 'in_game' || room.activeMinigameId !== 'word-chain') {
+      return { ok: false, error: 'Word Chain is not active.' };
+    }
+    this.startWordChain(room);
+    room.lastActivityAt = Date.now();
     return { ok: true, room: this.toPublicState(room) };
   }
 
@@ -438,6 +511,7 @@ export class RoomManager {
     room.votes.delete(playerId);
     room.lastActivityAt = Date.now();
     this.ensureVip(room);
+    room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
 
     return { room: this.toPublicState(room), removedSocketId };
   }
@@ -463,6 +537,7 @@ export class RoomManager {
         player.connected = false;
         player.socketId = null;
         this.ensureVip(room);
+        room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
         return { code: room.code, room: this.toPublicState(room) };
       }
     }
@@ -486,6 +561,7 @@ export class RoomManager {
         player.connected = false;
         player.socketId = null;
         this.ensureVip(room);
+        room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
       }
     }
   }
@@ -499,6 +575,7 @@ export class RoomManager {
         room.hostSocketId !== null ||
         Array.from(room.players.values()).some((p) => p.connected);
       if (!anyConnected && room.lastActivityAt < cutoff) {
+        this.stopMinigame(room);
         this.rooms.delete(code);
         removed++;
       }

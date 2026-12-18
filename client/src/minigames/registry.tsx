@@ -6,6 +6,7 @@ import {
   type HostMinigameProps,
   type PlayerMinigameProps,
 } from './EmptyMinigameShell';
+import { WordChainHostView, WordChainPlayerView } from './WordChainGame';
 
 export interface MinigameModule {
   HostView: ComponentType<HostMinigameProps>;
@@ -31,7 +32,7 @@ export const MINIGAME_MODULES: Record<MinigameId, MinigameModule> = {
     PlayerView: EmptyPlayerMinigameShell,
   },
   'word-chain': {
-    HostView: EmptyHostMinigameShell,
-    PlayerView: EmptyPlayerMinigameShell,
+    HostView: WordChainHostView,
+    PlayerView: WordChainPlayerView,
   },
 };

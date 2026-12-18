@@ -31,7 +31,9 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
   pingTimeout: 20000,
 });
 
-const rooms = new RoomManager();
+const rooms = new RoomManager(Math.random, (code) => {
+  broadcastState(code);
+});
 
 function getLocalLanAddress(): string | null {
   const interfaces = os.networkInterfaces();
@@ -271,6 +273,42 @@ io.on('connection', (socket) => {
       return;
     }
     const result = rooms.recordShellPing(binding.code, binding.playerId);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('word_chain:submit', ({ answer }, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Join a lobby to play.' });
+      return;
+    }
+    const result = rooms.submitWordChainAnswer(binding.code, binding.playerId, answer ?? '');
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    ack?.({ ok: true, data: result.data });
+  });
+
+  socket.on('word_chain:play_again', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding) {
+      ack?.({ ok: false, error: 'Not connected to a room.' });
+      return;
+    }
+    if (
+      binding.role === 'player' &&
+      (!binding.playerId || !rooms.isVip(binding.code, binding.playerId))
+    ) {
+      ack?.({ ok: false, error: 'Only the host or VIP can restart the game.' });
+      return;
+    }
+    const result = rooms.restartWordChain(binding.code);
     if (!result.ok) {
       ack?.({ ok: false, error: result.error });
       return;

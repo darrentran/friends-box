@@ -29,6 +29,91 @@ export interface VoteOutcome {
   tiedIds: MinigameId[];
 }
 
+export type WordChainPhase = 'countdown' | 'active' | 'round_result' | 'game_over';
+
+export type WordChainPromptKind =
+  | 'last_letter'
+  | 'chaos_cluster'
+  | 'chaos_length'
+  | 'math';
+
+export interface WordChainPrompt {
+  kind: WordChainPromptKind;
+  badge: string;
+  instruction: string;
+  requiredStartLetter?: string;
+  requiredCluster?: string;
+  minLength?: number;
+  mathExpression?: string;
+}
+
+export interface WordChainSubmission {
+  playerId: string;
+  playerName: string;
+  avatarId: AvatarId;
+  answer: string;
+  elapsedMs: number;
+  rank: number;
+  pointsAwarded: number;
+}
+
+export interface WordChainPlayerState {
+  playerId: string;
+  name: string;
+  avatarId: AvatarId;
+  connected: boolean;
+  lives: number;
+  maxLives: number;
+  eliminated: boolean;
+  score: number;
+  streak: number;
+  wordsSubmitted: number;
+  fastestMs: number | null;
+}
+
+export interface WordChainRoundSummary {
+  roundNumber: number;
+  prompt: WordChainPrompt;
+  mathAnswer?: number;
+  submissions: WordChainSubmission[];
+  lostLifeIds: string[];
+  lossReasons: Record<string, 'timeout' | 'slowest'>;
+  fastestPlayerId: string | null;
+  nextChainWord: string | null;
+  suddenEnd: boolean;
+}
+
+export interface WordChainHistoryEntry {
+  roundNumber: number;
+  word: string;
+  playerName: string | null;
+  kind: WordChainPromptKind;
+}
+
+export interface WordChainState {
+  phase: WordChainPhase;
+  roundNumber: number;
+  currentWord: string;
+  chainHistory: WordChainHistoryEntry[];
+  prompt: WordChainPrompt | null;
+  phaseStartedAt: number;
+  phaseEndsAt: number;
+  phaseDurationMs: number;
+  serverNow: number;
+  players: WordChainPlayerState[];
+  lockedInPlayerIds: string[];
+  usedWordCount: number;
+  lastRoundSummary: WordChainRoundSummary | null;
+  winnerIds: string[];
+  soloMode: boolean;
+}
+
+export interface WordChainSubmitAck {
+  acceptedAnswer: string;
+  rank: number;
+  pointsAwarded: number;
+}
+
 export interface RoomState {
   code: string;
   phase: LobbyPhase;
@@ -39,6 +124,7 @@ export interface RoomState {
   activeMinigameId: MinigameId | null;
   lastVoteOutcome: VoteOutcome | null;
   shellPings: MinigamePing[];
+  wordChain: WordChainState | null;
   createdAt: number;
 }
 
@@ -109,6 +195,12 @@ export interface ClientToServerEvents {
   ) => void;
   'player:shell_ping': (ack?: (res: AckResponse) => void) => void;
   'player:leave_room': (ack?: (res: AckResponse) => void) => void;
+
+  'word_chain:submit': (
+    payload: { answer: string },
+    ack?: (res: AckResponse<WordChainSubmitAck>) => void
+  ) => void;
+  'word_chain:play_again': (ack?: (res: AckResponse) => void) => void;
 }
 
 export interface ServerToClientEvents {
