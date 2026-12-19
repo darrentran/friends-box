@@ -68,6 +68,28 @@ app.get('/api/rooms/:code', (req, res) => {
   res.json({ ok: true, room: state });
 });
 
+app.get('/api/poke-price/status', (_req, res) => {
+  res.json({ ok: true, ...rooms.pokeCatalog.getStatus() });
+});
+
+app.get('/api/poke-price/lookup', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q : '';
+  const rawKind = typeof req.query.kind === 'string' ? req.query.kind : undefined;
+  const kind = rawKind === 'raw' || rawKind === 'sealed' ? rawKind : undefined;
+
+  if (!q.trim()) {
+    res.status(400).json({ ok: false, error: 'Query parameter "q" is required.' });
+    return;
+  }
+
+  const item = await rooms.pokeCatalog.lookupSingle(q, kind);
+  if (!item) {
+    res.status(404).json({ ok: false, error: 'No matching Pokémon card or sealed product found.' });
+    return;
+  }
+  res.json({ ok: true, item });
+});
+
 function broadcastState(code: string): void {
   const state = rooms.getRoomState(code);
   if (state) {
@@ -381,6 +403,42 @@ io.on('connection', (socket) => {
     ack?.({ ok: true, data: {} });
   });
 
+  socket.on('poke_price:guess', ({ amount }, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Join a lobby to play.' });
+      return;
+    }
+    const res = rooms.submitPokePriceGuess(binding.code, binding.playerId, Number(amount));
+    if (!res.ok) {
+      ack?.({ ok: false, error: res.error });
+      return;
+    }
+    ack?.({ ok: true, data: res.data });
+  });
+
+  socket.on('poke_price:play_again', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding) {
+      ack?.({ ok: false, error: 'Not connected to a room.' });
+      return;
+    }
+    if (
+      binding.role === 'player' &&
+      (!binding.playerId || !rooms.isVip(binding.code, binding.playerId))
+    ) {
+      ack?.({ ok: false, error: 'Only the host or VIP can restart the game.' });
+      return;
+    }
+    const result = rooms.restartPokePrice(binding.code);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
   socket.on('player:leave_room', (ack) => {
     const binding = rooms.getBinding(socket.id);
     if (!binding || binding.role !== 'player' || !binding.playerId) {
@@ -420,4 +478,6 @@ httpServer.listen(PORT, () => {
   if (lan) {
     console.log(`[friends-box] LAN address: http://${lan}:${PORT}`);
   }
+  // Pre-warm live TCGCSV Pokémon catalog in the background
+  rooms.pokeCatalog.refreshInBackground();
 });

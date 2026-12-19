@@ -9,6 +9,7 @@ import {
 import { WordChainHostView, WordChainPlayerView } from './WordChainGame';
 import { BenchmarkHostView } from './benchmark/BenchmarkHostView';
 import { BenchmarkPlayerView } from './benchmark/BenchmarkPlayerView';
+import { PokePriceHostView, PokePricePlayerView } from './PokePriceGame';
 
 export interface MinigameModule {
   HostView: ComponentType<HostMinigameProps>;
@@ -60,5 +61,9 @@ export const MINIGAME_MODULES: Record<MinigameId, MinigameModule> = {
   'sequence-memory': {
     HostView: BenchmarkHostView,
     PlayerView: BenchmarkPlayerView,
+  },
+  'poke-price': {
+    HostView: PokePriceHostView,
+    PlayerView: PokePricePlayerView,
   },
 };

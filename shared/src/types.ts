@@ -178,6 +178,86 @@ export interface BenchmarkState {
   winnerIds: string[];
 }
 
+export type PokePricePhase = 'countdown' | 'guessing' | 'round_result' | 'game_over';
+
+export type PokePriceItemKind = 'raw' | 'sealed';
+
+export type PokePriceClueTemp = 'hit' | 'close' | 'far';
+
+export type PokePriceClueDir = 'exact' | 'higher' | 'lower';
+
+/** Public item metadata sent during guessing (actual price is omitted until round_result!) */
+export interface PokePricePublicItem {
+  productId: number;
+  name: string;
+  setName: string;
+  kind: PokePriceItemKind;
+  imageUrl: string;
+  /** e.g. "Special Illustration Rare • #199/165" or "Elite Trainer Box" */
+  subtitle: string;
+  source: 'tcgcsv' | 'fallback';
+}
+
+export interface PokePriceGuessClue {
+  guessNumber: number;
+  /** Visible to the guessing player and revealed on round_result; masked on TV during active guessing */
+  amount: number;
+  temp: PokePriceClueTemp;
+  dir: PokePriceClueDir;
+  /** Absolute percentage difference (0.042 = 4.2%) */
+  pctDiff: number;
+}
+
+export interface PokePricePlayerState {
+  playerId: string;
+  name: string;
+  avatarId: AvatarId;
+  connected: boolean;
+  score: number;
+  itemsSolved: number;
+  /** Current round clues (temp & dir always visible for Costcodle colored boxes!) */
+  currentGuesses: PokePriceGuessClue[];
+  solvedCurrentRound: boolean;
+  finishedCurrentRound: boolean;
+  lastRoundPoints: number;
+  lastRoundClosestGuess: number | null;
+}
+
+export interface PokePriceRoundReveal {
+  roundNumber: number;
+  item: PokePricePublicItem;
+  marketPrice: number;
+  lowPrice: number | null;
+  highPrice: number | null;
+  productUrl: string | null;
+  winnerPlayerIds: string[];
+}
+
+export interface PokePriceState {
+  phase: PokePricePhase;
+  roundNumber: number;
+  totalRounds: number;
+  maxGuesses: number;
+  /** Tolerance threshold as fraction (0.05 = within 5%) */
+  winTolerance: number;
+  currentItem: PokePricePublicItem | null;
+  lastReveal: PokePriceRoundReveal | null;
+  phaseStartedAt: number;
+  phaseEndsAt: number;
+  phaseDurationMs: number;
+  serverNow: number;
+  players: PokePricePlayerState[];
+  winnerIds: string[];
+  dataSource: 'tcgcsv' | 'fallback';
+}
+
+export interface PokePriceGuessAck {
+  clue: PokePriceGuessClue;
+  solved: boolean;
+  guessesRemaining: number;
+  pointsAwarded: number;
+}
+
 export interface RoomState {
   code: string;
   phase: LobbyPhase;
@@ -190,6 +270,7 @@ export interface RoomState {
   shellPings: MinigamePing[];
   wordChain: WordChainState | null;
   benchmark: BenchmarkState | null;
+  pokePrice: PokePriceState | null;
   createdAt: number;
 }
 
@@ -287,6 +368,12 @@ export interface ClientToServerEvents {
     ack?: (res: AckResponse) => void
   ) => void;
   'benchmark:play_again': (ack?: (res: AckResponse) => void) => void;
+
+  'poke_price:guess': (
+    payload: { amount: number },
+    ack?: (res: AckResponse<PokePriceGuessAck>) => void
+  ) => void;
+  'poke_price:play_again': (ack?: (res: AckResponse) => void) => void;
 }
 
 export interface ServerToClientEvents {

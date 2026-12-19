@@ -7,7 +7,7 @@
     "dev": "tsx watch --conditions=development src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "test": "tsx --conditions=development --test src/roomManager.test.ts src/wordChainEngine.test.ts src/benchmarkEngine.test.ts",
+    "test": "tsx --conditions=development --test src/roomManager.test.ts src/wordChainEngine.test.ts src/benchmarkEngine.test.ts src/pokePriceEngine.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

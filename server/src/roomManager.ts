@@ -11,12 +11,15 @@ import {
   type BenchmarkKind,
   type MinigameId,
   type Player,
+  type PokePriceGuessAck,
   type RoomState,
   type VoteOutcome,
   type WordChainSubmitAck,
 } from '@friends-box/shared';
 import { WordChainGame } from './wordChainEngine.js';
 import { BenchmarkGame } from './benchmarkEngine.js';
+import { PokePriceGame } from './pokePriceEngine.js';
+import { TcgCsvCatalogService } from './tcgcsvService.js';
 
 /** Unambiguous alphabet for readability across a living room (no I or O). */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -55,6 +58,7 @@ interface InternalRoom {
   shellPings: RoomState['shellPings'];
   wordChainGame: WordChainGame | null;
   benchmarkGame: BenchmarkGame | null;
+  pokePriceGame: PokePriceGame | null;
   createdAt: number;
   lastActivityAt: number;
 }
@@ -70,13 +74,16 @@ export class RoomManager {
   private readonly socketBindings = new Map<string, SocketBinding>();
   private readonly rng: () => number;
   private readonly onRoomStateChange?: (code: string) => void;
+  readonly pokeCatalog: TcgCsvCatalogService;
 
   constructor(
     rng: () => number = Math.random,
-    onRoomStateChange?: (code: string) => void
+    onRoomStateChange?: (code: string) => void,
+    pokeCatalog: TcgCsvCatalogService = new TcgCsvCatalogService()
   ) {
     this.rng = rng;
     this.onRoomStateChange = onRoomStateChange;
+    this.pokeCatalog = pokeCatalog;
   }
 
   private getOrderedPlayers(room: InternalRoom): Player[] {
@@ -93,6 +100,10 @@ export class RoomManager {
     if (room.benchmarkGame) {
       room.benchmarkGame.dispose();
       room.benchmarkGame = null;
+    }
+    if (room.pokePriceGame) {
+      room.pokePriceGame.dispose();
+      room.pokePriceGame = null;
     }
   }
 
@@ -113,6 +124,18 @@ export class RoomManager {
     const players = this.getOrderedPlayers(room);
     room.benchmarkGame = new BenchmarkGame(kind, players, {
       rng: this.rng,
+      onStateChange: () => {
+        room.lastActivityAt = Date.now();
+        this.onRoomStateChange?.(room.code);
+      },
+    });
+  }
+
+  private startPokePrice(room: InternalRoom): void {
+    this.stopMinigame(room);
+    const players = this.getOrderedPlayers(room);
+    const { items, source } = this.pokeCatalog.pickMatchItems(5, this.rng);
+    room.pokePriceGame = new PokePriceGame(players, items, source, {
       onStateChange: () => {
         room.lastActivityAt = Date.now();
         this.onRoomStateChange?.(room.code);
@@ -155,6 +178,7 @@ export class RoomManager {
       shellPings: [...room.shellPings],
       wordChain: room.wordChainGame ? room.wordChainGame.getState() : null,
       benchmark: room.benchmarkGame ? room.benchmarkGame.getState() : null,
+      pokePrice: room.pokePriceGame ? room.pokePriceGame.getState() : null,
       createdAt: room.createdAt,
     };
   }
@@ -197,6 +221,7 @@ export class RoomManager {
       shellPings: [],
       wordChainGame: null,
       benchmarkGame: null,
+      pokePriceGame: null,
       createdAt: now,
       lastActivityAt: now,
     };
@@ -275,6 +300,7 @@ export class RoomManager {
       });
       room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
       room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
+      room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
 
       const { socketId: _s, ...publicPlayer } = existing;
       return { ok: true, room: this.toPublicState(room), player: publicPlayer };
@@ -306,6 +332,7 @@ export class RoomManager {
     this.socketBindings.set(socketId, { role: 'player', code, playerId });
     room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
     room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
+    room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
 
     const { socketId: _s, ...publicPlayer } = player;
     return { ok: true, room: this.toPublicState(room), player: publicPlayer };
@@ -437,6 +464,8 @@ export class RoomManager {
 
     if (outcome.winnerId === 'word-chain') {
       this.startWordChain(room);
+    } else if (outcome.winnerId === 'poke-price') {
+      this.startPokePrice(room);
     } else if (isBenchmarkMinigame(outcome.winnerId)) {
       this.startBenchmark(room, outcome.winnerId);
     }
@@ -559,6 +588,33 @@ export class RoomManager {
     return { ok: true, room: this.toPublicState(room) };
   }
 
+  submitPokePriceGuess(
+    code: string,
+    playerId: string,
+    amount: number
+  ): { ok: true; data: PokePriceGuessAck } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room || !room.pokePriceGame) {
+      return { ok: false, error: 'PokéPrice is not active.' };
+    }
+    const res = room.pokePriceGame.submitGuess(playerId, amount);
+    if (res.ok) room.lastActivityAt = Date.now();
+    return res;
+  }
+
+  restartPokePrice(
+    code: string
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+    if (room.phase !== 'in_game' || room.activeMinigameId !== 'poke-price') {
+      return { ok: false, error: 'PokéPrice is not active.' };
+    }
+    this.startPokePrice(room);
+    room.lastActivityAt = Date.now();
+    return { ok: true, room: this.toPublicState(room) };
+  }
+
   recordShellPing(
     code: string,
     playerId: string
@@ -605,6 +661,7 @@ export class RoomManager {
     this.ensureVip(room);
     room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
     room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
+    room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
 
     return { room: this.toPublicState(room), removedSocketId };
   }
@@ -632,6 +689,7 @@ export class RoomManager {
         this.ensureVip(room);
         room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
         room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
+        room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
         return { code: room.code, room: this.toPublicState(room) };
       }
     }
@@ -657,6 +715,7 @@ export class RoomManager {
         this.ensureVip(room);
         room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
         room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
+        room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
       }
     }
   }

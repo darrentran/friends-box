@@ -258,5 +258,35 @@ export function MinigameIcon({ id, size = 48 }: MinigameIconProps) {
           <circle cx="45" cy="45" r="3.2" fill="#2CEAA3" stroke="#1A1533" strokeWidth="2" />
         </svg>
       );
+
+    case 'poke-price':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          {/* Holographic trading card silhouette */}
+          <g transform="rotate(-7 27 33)">
+            <rect x="9" y="9" width="34" height="46" rx="6" fill="#FFCB05" stroke="#1A1533" strokeWidth="3.2" />
+            <rect x="13" y="13" width="26" height="20" rx="3" fill="#3B82F6" stroke="#1A1533" strokeWidth="2.4" />
+            {/* Pokeball motif inside artwork */}
+            <circle cx="26" cy="23" r="6.5" fill="#FFFFFF" stroke="#1A1533" strokeWidth="2" />
+            <path d="M19.5 23A6.5 6.5 0 0 1 32.5 23H19.5Z" fill="#FF5C8A" stroke="#1A1533" strokeWidth="1.8" />
+            <circle cx="26" cy="23" r="2.2" fill="#FFFFFF" stroke="#1A1533" strokeWidth="1.8" />
+            <rect x="14" y="37" width="24" height="4" rx="2" fill="#1A1533" opacity="0.7" />
+            <rect x="14" y="44" width="16" height="4" rx="2" fill="#1A1533" opacity="0.45" />
+          </g>
+          {/* Price tag coin badge */}
+          <circle cx="45" cy="44" r="13" fill="#2CEAA3" stroke="#1A1533" strokeWidth="3.2" />
+          <text
+            x="45"
+            y="49.5"
+            textAnchor="middle"
+            fill="#0D211B"
+            fontSize="16"
+            fontWeight="900"
+            fontFamily="Rubik, sans-serif"
+          >
+            $
+          </text>
+        </svg>
+      );
   }
 }

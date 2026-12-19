@@ -110,6 +110,16 @@ export const MINIGAMES = [
     surface: '#3A1D36',
     status: 'ready',
   },
+  {
+    id: 'poke-price',
+    title: 'PokéPrice',
+    tagline: 'Costcodle for Pokémon! Guess raw card & sealed product market prices in 6 tries',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#FFCB05',
+    surface: '#35261A',
+    status: 'ready',
+  },
 ] as const satisfies readonly MinigameDef[];
 
 export type MinigameId = (typeof MINIGAMES)[number]['id'];
