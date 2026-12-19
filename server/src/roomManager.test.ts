@@ -95,3 +95,31 @@ test('promotes next connected player to VIP when VIP leaves', () => {
   assert.equal(afterRemove.room.players[0].id, p2.player.id);
   assert.equal(afterRemove.room.players[0].isVip, true);
 });
+
+test('rejects duplicate player names among connected clients (case-insensitive) while allowing reconnect', () => {
+  const manager = new RoomManager();
+  const { room } = manager.createRoom('host-1');
+
+  const p1 = manager.joinRoom('s1', { code: room.code, name: 'Maya', avatarId: 'fox' });
+  assert.equal(p1.ok, true);
+
+  // Exact or different-case duplicate while p1 is connected must be rejected
+  const dup = manager.joinRoom('s2', { code: room.code, name: '  mAyA ', avatarId: 'bear' });
+  assert.equal(dup.ok, false);
+
+  // Same player reconnecting with their playerId is still allowed
+  if (p1.ok) {
+    const rejoin = manager.joinRoom('s1-new', {
+      code: room.code,
+      name: 'Maya',
+      avatarId: 'fox',
+      playerId: p1.player.id,
+    });
+    assert.equal(rejoin.ok, true);
+  }
+
+  // Once s1-new disconnects, another client can claim the name
+  manager.handleDisconnect('s1-new');
+  const p3 = manager.joinRoom('s3', { code: room.code, name: 'Maya', avatarId: 'frog' });
+  assert.equal(p3.ok, true);
+});

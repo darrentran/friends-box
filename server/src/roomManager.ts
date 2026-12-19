@@ -19,6 +19,7 @@ import {
 import { WordChainGame } from './wordChainEngine.js';
 import { BenchmarkGame } from './benchmarkEngine.js';
 import { PokePriceGame } from './pokePriceEngine.js';
+import { EdmontonMapTapGame } from './edmontonMapTapEngine.js';
 import { TcgCsvCatalogService } from './tcgcsvService.js';
 
 /** Unambiguous alphabet for readability across a living room (no I or O). */
@@ -59,6 +60,7 @@ interface InternalRoom {
   wordChainGame: WordChainGame | null;
   benchmarkGame: BenchmarkGame | null;
   pokePriceGame: PokePriceGame | null;
+  edmontonTapGame: EdmontonMapTapGame | null;
   createdAt: number;
   lastActivityAt: number;
 }
@@ -105,6 +107,10 @@ export class RoomManager {
       room.pokePriceGame.dispose();
       room.pokePriceGame = null;
     }
+    if (room.edmontonTapGame) {
+      room.edmontonTapGame.dispose();
+      room.edmontonTapGame = null;
+    }
   }
 
   private startWordChain(room: InternalRoom): void {
@@ -138,6 +144,19 @@ export class RoomManager {
     room.pokePriceGame = new PokePriceGame(players, items, source, {
       currency,
       fxRate,
+      onStateChange: () => {
+        room.lastActivityAt = Date.now();
+        this.onRoomStateChange?.(room.code);
+      },
+    });
+  }
+
+  private startEdmontonTap(room: InternalRoom): void {
+    this.stopMinigame(room);
+    const players = this.getOrderedPlayers(room);
+    room.edmontonTapGame = new EdmontonMapTapGame(players, {
+      totalRounds: 5,
+      rng: this.rng,
       onStateChange: () => {
         room.lastActivityAt = Date.now();
         this.onRoomStateChange?.(room.code);
@@ -181,6 +200,7 @@ export class RoomManager {
       wordChain: room.wordChainGame ? room.wordChainGame.getState() : null,
       benchmark: room.benchmarkGame ? room.benchmarkGame.getState() : null,
       pokePrice: room.pokePriceGame ? room.pokePriceGame.getState() : null,
+      edmontonTap: room.edmontonTapGame ? room.edmontonTapGame.getState() : null,
       createdAt: room.createdAt,
     };
   }
@@ -224,6 +244,7 @@ export class RoomManager {
       wordChainGame: null,
       benchmarkGame: null,
       pokePriceGame: null,
+      edmontonTapGame: null,
       createdAt: now,
       lastActivityAt: now,
     };
@@ -279,6 +300,21 @@ export class RoomManager {
       return { ok: false, error: 'Please enter a display name.' };
     }
 
+    // Prevent duplicate names among connected players in the same lobby
+    const lowerName = cleanName.toLowerCase();
+    for (const existingPlayer of room.players.values()) {
+      if (
+        existingPlayer.connected &&
+        existingPlayer.id !== params.playerId &&
+        existingPlayer.name.toLowerCase() === lowerName
+      ) {
+        return {
+          ok: false,
+          error: `"${cleanName}" is already taken in this lobby. Choose another name!`,
+        };
+      }
+    }
+
     const avatarId: AvatarId = isValidAvatarId(params.avatarId)
       ? params.avatarId
       : AVATARS[room.players.size % AVATARS.length].id;
@@ -303,6 +339,7 @@ export class RoomManager {
       room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
       room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
       room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
+      room.edmontonTapGame?.syncPlayers(this.getOrderedPlayers(room));
 
       const { socketId: _s, ...publicPlayer } = existing;
       return { ok: true, room: this.toPublicState(room), player: publicPlayer };
@@ -335,6 +372,7 @@ export class RoomManager {
     room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
     room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
     room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
+    room.edmontonTapGame?.syncPlayers(this.getOrderedPlayers(room));
 
     const { socketId: _s, ...publicPlayer } = player;
     return { ok: true, room: this.toPublicState(room), player: publicPlayer };
@@ -468,6 +506,8 @@ export class RoomManager {
       this.startWordChain(room);
     } else if (outcome.winnerId === 'poke-price') {
       this.startPokePrice(room);
+    } else if (outcome.winnerId === 'edmonton-tap') {
+      this.startEdmontonTap(room);
     } else if (isBenchmarkMinigame(outcome.winnerId)) {
       this.startBenchmark(room, outcome.winnerId);
     }
@@ -617,6 +657,34 @@ export class RoomManager {
     return { ok: true, room: this.toPublicState(room) };
   }
 
+  submitEdmontonTapPin(
+    code: string,
+    playerId: string,
+    lat: number,
+    lng: number
+  ): { ok: true } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room || !room.edmontonTapGame) {
+      return { ok: false, error: 'YEG Map Tap is not active.' };
+    }
+    const res = room.edmontonTapGame.submitPin(playerId, lat, lng);
+    if (res.ok) room.lastActivityAt = Date.now();
+    return res;
+  }
+
+  restartEdmontonTap(
+    code: string
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+    if (room.phase !== 'in_game' || room.activeMinigameId !== 'edmonton-tap') {
+      return { ok: false, error: 'YEG Map Tap is not active.' };
+    }
+    this.startEdmontonTap(room);
+    room.lastActivityAt = Date.now();
+    return { ok: true, room: this.toPublicState(room) };
+  }
+
   recordShellPing(
     code: string,
     playerId: string
@@ -664,6 +732,7 @@ export class RoomManager {
     room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
     room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
     room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
+    room.edmontonTapGame?.syncPlayers(this.getOrderedPlayers(room));
 
     return { room: this.toPublicState(room), removedSocketId };
   }
@@ -692,6 +761,7 @@ export class RoomManager {
         room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
         room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
         room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
+        room.edmontonTapGame?.syncPlayers(this.getOrderedPlayers(room));
         return { code: room.code, room: this.toPublicState(room) };
       }
     }
@@ -718,6 +788,7 @@ export class RoomManager {
         room.wordChainGame?.syncPlayers(this.getOrderedPlayers(room));
         room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
         room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
+        room.edmontonTapGame?.syncPlayers(this.getOrderedPlayers(room));
       }
     }
   }

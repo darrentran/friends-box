@@ -263,6 +263,62 @@ export interface PokePriceGuessAck {
   pointsAwarded: number;
 }
 
+export type EdmontonTapPhase = 'countdown' | 'pinning' | 'round_result' | 'game_over';
+
+export interface EdmontonLandmarkPublic {
+  id: string;
+  name: string;
+  category: string;
+  hint: string;
+}
+
+export interface EdmontonTapGuessReveal {
+  playerId: string;
+  playerName: string;
+  avatarId: AvatarId;
+  lat: number;
+  lng: number;
+  distanceKm: number;
+  pointsAwarded: number;
+}
+
+export interface EdmontonTapPlayerState {
+  playerId: string;
+  name: string;
+  avatarId: AvatarId;
+  connected: boolean;
+  score: number;
+  lockedInCurrentRound: boolean;
+  totalDistanceKm: number;
+  roundsGuessed: number;
+  bestDistanceKm: number | null;
+  lastRoundDistanceKm: number | null;
+  lastRoundPoints: number;
+}
+
+export interface EdmontonTapRoundReveal {
+  roundNumber: number;
+  landmark: EdmontonLandmarkPublic;
+  targetLat: number;
+  targetLng: number;
+  guesses: EdmontonTapGuessReveal[];
+  closestPlayerId: string | null;
+}
+
+export interface EdmontonTapState {
+  phase: EdmontonTapPhase;
+  roundNumber: number;
+  totalRounds: number;
+  currentLandmark: EdmontonLandmarkPublic | null;
+  lastReveal: EdmontonTapRoundReveal | null;
+  phaseStartedAt: number;
+  phaseEndsAt: number;
+  phaseDurationMs: number;
+  serverNow: number;
+  players: EdmontonTapPlayerState[];
+  winnerIds: string[];
+}
+
 export interface RoomState {
   code: string;
   phase: LobbyPhase;
@@ -276,6 +332,7 @@ export interface RoomState {
   wordChain: WordChainState | null;
   benchmark: BenchmarkState | null;
   pokePrice: PokePriceState | null;
+  edmontonTap: EdmontonTapState | null;
   createdAt: number;
 }
 
@@ -379,6 +436,12 @@ export interface ClientToServerEvents {
     ack?: (res: AckResponse<PokePriceGuessAck>) => void
   ) => void;
   'poke_price:play_again': (ack?: (res: AckResponse) => void) => void;
+
+  'edmonton_tap:submit': (
+    payload: { lat: number; lng: number },
+    ack?: (res: AckResponse) => void
+  ) => void;
+  'edmonton_tap:play_again': (ack?: (res: AckResponse) => void) => void;
 }
 
 export interface ServerToClientEvents {

@@ -10,6 +10,10 @@ import { WordChainHostView, WordChainPlayerView } from './WordChainGame';
 import { BenchmarkHostView } from './benchmark/BenchmarkHostView';
 import { BenchmarkPlayerView } from './benchmark/BenchmarkPlayerView';
 import { PokePriceHostView, PokePricePlayerView } from './PokePriceGame';
+import {
+  EdmontonTapHostView,
+  EdmontonTapPlayerView,
+} from './EdmontonMapTapGame';
 
 export interface MinigameModule {
   HostView: ComponentType<HostMinigameProps>;
@@ -65,5 +69,9 @@ export const MINIGAME_MODULES: Record<MinigameId, MinigameModule> = {
   'poke-price': {
     HostView: PokePriceHostView,
     PlayerView: PokePricePlayerView,
+  },
+  'edmonton-tap': {
+    HostView: EdmontonTapHostView,
+    PlayerView: EdmontonTapPlayerView,
   },
 };

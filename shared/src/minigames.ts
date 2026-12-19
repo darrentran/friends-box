@@ -120,6 +120,16 @@ export const MINIGAMES = [
     surface: '#35261A',
     status: 'ready',
   },
+  {
+    id: 'edmonton-tap',
+    title: 'YEG Map Tap',
+    tagline: 'Pin iconic Edmonton landmarks on a label-free city map — closest pin wins!',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#38BDF8',
+    surface: '#162C42',
+    status: 'ready',
+  },
 ] as const satisfies readonly MinigameDef[];
 
 export type MinigameId = (typeof MINIGAMES)[number]['id'];

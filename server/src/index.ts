@@ -439,6 +439,42 @@ io.on('connection', (socket) => {
     ack?.({ ok: true, data: {} });
   });
 
+  socket.on('edmonton_tap:submit', ({ lat, lng }, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Join a lobby to play.' });
+      return;
+    }
+    const res = rooms.submitEdmontonTapPin(binding.code, binding.playerId, Number(lat), Number(lng));
+    if (!res.ok) {
+      ack?.({ ok: false, error: res.error });
+      return;
+    }
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('edmonton_tap:play_again', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding) {
+      ack?.({ ok: false, error: 'Not connected to a room.' });
+      return;
+    }
+    if (
+      binding.role === 'player' &&
+      (!binding.playerId || !rooms.isVip(binding.code, binding.playerId))
+    ) {
+      ack?.({ ok: false, error: 'Only the host or VIP can restart the game.' });
+      return;
+    }
+    const result = rooms.restartEdmontonTap(binding.code);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
   socket.on('player:leave_room', (ack) => {
     const binding = rooms.getBinding(socket.id);
     if (!binding || binding.role !== 'player' || !binding.playerId) {

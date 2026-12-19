@@ -288,5 +288,41 @@ export function MinigameIcon({ id, size = 48 }: MinigameIconProps) {
           </text>
         </svg>
       );
+
+    case 'edmonton-tap':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          {/* Folded city map background */}
+          <path
+            d="M8 18L23 13L41 19L56 14V48L41 53L23 47L8 52V18Z"
+            fill="#38BDF8"
+            stroke="#1A1533"
+            strokeWidth="3.2"
+            strokeLinejoin="round"
+          />
+          {/* River valley curve */}
+          <path
+            d="M11 39C20 33 27 42 36 35C44 29 48 33 53 28"
+            stroke="#0284C7"
+            strokeWidth="5"
+            strokeLinecap="round"
+          />
+          <path
+            d="M23 13V47M41 19V53"
+            stroke="#1A1533"
+            strokeWidth="2.2"
+            opacity="0.35"
+          />
+          {/* Location drop pin */}
+          <path
+            d="M32 7C24.8 7 19 12.6 19 19.6C19 29.2 32 42 32 42C32 42 45 29.2 45 19.6C45 12.6 39.2 7 32 7Z"
+            fill="#FF5C8A"
+            stroke="#1A1533"
+            strokeWidth="3.2"
+            strokeLinejoin="round"
+          />
+          <circle cx="32" cy="19.5" r="5" fill="#FFFFFF" stroke="#1A1533" strokeWidth="2.4" />
+        </svg>
+      );
   }
 }
