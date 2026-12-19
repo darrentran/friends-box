@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Player } from '@friends-box/shared';
 import {
+  DEFAULT_USD_TO_CAD,
   FALLBACK_CATALOG,
   TcgCsvCatalogService,
+  convertUsdToCad,
+  inferPokemonEra,
   parseTcgCsvGroupProducts,
 } from './tcgcsvService.js';
 import { PokePriceGame } from './pokePriceEngine.js';
@@ -79,27 +82,57 @@ test('parseTcgCsvGroupProducts joins raw cards & sealed products and excludes pe
   assert.equal(sealed.subtitle, 'Sealed Elite Trainer Box');
 });
 
-test('TcgCsvCatalogService picks balanced raw/sealed items and supports single-item lookup', async () => {
+test('TcgCsvCatalogService classifies eras, picks 5 unique eras per match, and supports single-item lookup', async () => {
+  assert.equal(inferPokemonEra('Base Set'), 'Classic WotC');
+  assert.equal(inferPokemonEra('EX Deoxys'), 'EX & DP Era');
+  assert.equal(inferPokemonEra('XY: Evolutions'), 'BW & XY Era');
+  assert.equal(inferPokemonEra('SM: Team Up'), 'Sun & Moon');
+  assert.equal(inferPokemonEra('SWSH07: Evolving Skies'), 'Sword & Shield');
+  assert.equal(inferPokemonEra('Scarlet & Violet: 151'), 'Scarlet & Violet');
+
   // Inject a failing fetch so test runs deterministically offline using fallback pool
   const failingFetch = (async () => {
     throw new Error('offline test');
   }) as unknown as typeof fetch;
 
   const catalog = new TcgCsvCatalogService(failingFetch);
-  const { items, source } = catalog.pickMatchItems(5, () => 0.2);
+  const { items, source, currency, fxRate } = catalog.pickMatchItems(5, () => 0.2);
   assert.equal(source, 'fallback');
+  assert.equal(currency, 'CAD');
+  assert.equal(fxRate, DEFAULT_USD_TO_CAD);
   assert.equal(items.length, 5);
-  assert.ok(items.some((i) => i.kind === 'raw'));
-  assert.ok(items.some((i) => i.kind === 'sealed'));
+  assert.equal(
+    new Set(items.map((i) => i.era)).size,
+    5,
+    'Every round in a 5-round PokéPrice match must be from a different era'
+  );
+
+  // Verify across 25 matches that sealed items are capped at <= 1 (at least 4 raw cards!)
+  for (let trial = 0; trial < 25; trial++) {
+    let seed = trial * 17 + 3;
+    const rng = () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x80000000;
+    };
+    const match = catalog.pickMatchItems(5, rng);
+    const sealedCount = match.items.filter((i) => i.kind === 'sealed').length;
+    const rawCount = match.items.filter((i) => i.kind === 'raw').length;
+    assert.ok(sealedCount <= 1, `Expected at most 1 sealed item, got ${sealedCount}`);
+    assert.ok(rawCount >= 4, `Expected at least 4 raw cards, got ${rawCount}`);
+    assert.equal(new Set(match.items.map((i) => i.era)).size, 5);
+  }
 
   const foundCard = await catalog.lookupSingle('umbreon', 'raw');
   assert.ok(foundCard);
   assert.equal(foundCard.kind, 'raw');
-  assert.ok(foundCard.marketPrice > 0);
+  assert.equal(foundCard.currency, 'CAD');
+  const rawUmbreonUsd = FALLBACK_CATALOG.find((i) => i.name.includes('Umbreon'))!.marketPrice;
+  assert.equal(foundCard.marketPrice, convertUsdToCad(rawUmbreonUsd, DEFAULT_USD_TO_CAD));
 
   const foundSealed = await catalog.lookupSingle('151 elite trainer box', 'sealed');
   assert.ok(foundSealed);
   assert.equal(foundSealed.kind, 'sealed');
+  assert.equal(foundSealed.currency, 'CAD');
   assert.ok(foundSealed.marketPrice > 0);
 });
 

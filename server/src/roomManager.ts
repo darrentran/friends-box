@@ -134,8 +134,10 @@ export class RoomManager {
   private startPokePrice(room: InternalRoom): void {
     this.stopMinigame(room);
     const players = this.getOrderedPlayers(room);
-    const { items, source } = this.pokeCatalog.pickMatchItems(5, this.rng);
+    const { items, source, currency, fxRate } = this.pokeCatalog.pickMatchItems(5, this.rng);
     room.pokePriceGame = new PokePriceGame(players, items, source, {
+      currency,
+      fxRate,
       onStateChange: () => {
         room.lastActivityAt = Date.now();
         this.onRoomStateChange?.(room.code);

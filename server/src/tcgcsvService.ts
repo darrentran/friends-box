@@ -5,6 +5,7 @@ export interface PokePriceCatalogItem extends PokePricePublicItem {
   lowPrice: number | null;
   highPrice: number | null;
   productUrl: string | null;
+  currency?: 'USD' | 'CAD';
 }
 
 export interface TcgCsvGroup {
@@ -40,27 +41,49 @@ export interface TcgCsvPrice {
   subTypeName?: string;
 }
 
+export const POKEMON_ERAS = [
+  'Classic WotC',
+  'EX & DP Era',
+  'BW & XY Era',
+  'Sun & Moon',
+  'Sword & Shield',
+  'Scarlet & Violet',
+] as const;
+
+export type PokemonEra = (typeof POKEMON_ERAS)[number];
+
 const TCGCSV_BASE = 'https://tcgcsv.com/tcgplayer/3';
+const FX_API_URL = 'https://api.frankfurter.app/latest?from=USD&to=CAD';
+export const DEFAULT_USD_TO_CAD = 1.44;
 const CACHE_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours (TCGCSV refreshes daily ~20:00 UTC)
 const USER_AGENT = 'FriendsBox-PokePrice/1.0';
 
-const FEATURED_SET_PATTERNS: readonly RegExp[] = [
-  /151/i,
-  /prismatic evolutions/i,
-  /surging sparks/i,
-  /evolving skies/i,
-  /crown zenith/i,
-  /paldean fates/i,
-  /twilight masquerade/i,
-  /silver tempest/i,
-  /lost origin/i,
-  /obsidian flames/i,
-  /celebrations/i,
-  /destined rivals/i,
-  /journey together/i,
-  /stellar crown/i,
-  /base set$/i,
-];
+export function convertUsdToCad(usd: number, rate: number): number {
+  return Math.round(usd * rate * 100) / 100;
+}
+
+function convertItemToCad(
+  item: PokePriceCatalogItem,
+  rate: number
+): PokePriceCatalogItem {
+  return {
+    ...item,
+    currency: 'CAD',
+    marketPrice: convertUsdToCad(item.marketPrice, rate),
+    lowPrice: item.lowPrice !== null ? convertUsdToCad(item.lowPrice, rate) : null,
+    highPrice: item.highPrice !== null ? convertUsdToCad(item.highPrice, rate) : null,
+  };
+}
+
+/** Preferred iconic sets per era when pulling live from TCGCSV. */
+const FEATURED_SETS_BY_ERA: Record<PokemonEra, readonly RegExp[]> = {
+  'Classic WotC': [/^base set$/i, /^jungle$/i, /^fossil$/i, /^team rocket$/i, /neo genesis/i],
+  'EX & DP Era': [/ex dragon frontiers/i, /ex deoxys/i, /ex emerald/i, /heartgold/i, /stormfront/i, /diamond & pearl/i],
+  'BW & XY Era': [/xy.*evolutions/i, /xy.*phantom forces/i, /xy.*flashfire/i, /generations/i, /plasma/i],
+  'Sun & Moon': [/team up/i, /cosmic eclipse/i, /hidden fates/i, /unified minds/i, /burning shadows/i],
+  'Sword & Shield': [/evolving skies/i, /crown zenith/i, /silver tempest/i, /lost origin/i, /celebrations/i],
+  'Scarlet & Violet': [/151/i, /prismatic evolutions/i, /surging sparks/i, /twilight masquerade/i, /paldean fates/i],
+};
 
 const SEALED_INCLUDE_RE =
   /(booster box|elite trainer box|booster bundle|booster pack|ultra-premium|ultra premium|collection|tin|build & battle|blister|collector chest|poster collection|binder collection|tech sticker)/i;
@@ -68,27 +91,307 @@ const ACCESSORY_EXCLUDE_RE =
   /(sleeve|playmat|deck box|portfolio|divider|coin|dice|code card|empty|bulk|lot of|case of|display case)/i;
 
 /**
- * Curated fallback pool (both raw chase cards & sealed products) so PokéPrice
- * works immediately at startup and even without network access.
+ * Classifies any Pokémon TCG set into its era using set name patterns
+ * and release year fallback.
+ */
+export function inferPokemonEra(setName: string, publishedOn?: string): PokemonEra {
+  const n = setName.trim();
+
+  if (
+    /^sv\d*[:\s-]/i.test(n) ||
+    /scarlet\s*&\s*violet|151|paldea|obsidian flames|paradox rift|temporal forces|twilight masquerade|shrouded fable|stellar crown|surging sparks|prismatic evolutions|journey together|destined rivals/i.test(n)
+  ) {
+    return 'Scarlet & Violet';
+  }
+  if (
+    /^swsh\d*[:\s-]/i.test(n) ||
+    /sword\s*&\s*shield|evolving skies|crown zenith|silver tempest|lost origin|fusion strike|brilliant stars|astral radiance|chilling reign|vivid voltage|shining fates|celebrations|champion'?s path|darkness ablaze|rebel clash/i.test(n)
+  ) {
+    return 'Sword & Shield';
+  }
+  if (
+    /^sm\d*[:\s-]/i.test(n) ||
+    /sun\s*&\s*moon|team up|cosmic eclipse|hidden fates|unified minds|unbroken bonds|burning shadows|shining legends|celestial storm|dragon majesty|guardians rising|ultra prism|forbidden light|crimson invasion/i.test(n)
+  ) {
+    return 'Sun & Moon';
+  }
+  if (
+    /^(xy|bw)\d*[:\s-]/i.test(n) ||
+    /black\s*&\s*white|generations|evolutions|flashfire|phantom forces|furious fists|roaring skies|ancient origins|breakthrough|breakpoint|fates collide|steam siege|plasma|noble victories|dark explorers|dragons exalted|legendary treasures/i.test(n)
+  ) {
+    return 'BW & XY Era';
+  }
+  if (
+    /^(ex|dp|pl|hgss)\b/i.test(n) ||
+    /diamond\s*&\s*pearl|platinum|heartgold|soulsilver|call of legends|supreme victors|rising rivals|arceus|stormfront|majestic dawn|mysterious treasures|secret wonders|great encounters|ruby\s*&\s*sapphire|sandstorm|dragon|firered|leafgreen|deoxys|emerald|unseen forces|delta species|legend maker|holon phantoms|crystal guardians|power keepers|undaunted|unleashed|triumphant/i.test(n)
+  ) {
+    return 'EX & DP Era';
+  }
+  if (
+    /base set|jungle|fossil|team rocket|gym heroes|gym challenge|neo\s|legendary collection|expedition|aquapolis|skyridge|southern islands|wizards/i.test(n)
+  ) {
+    return 'Classic WotC';
+  }
+
+  // Fallback to release date year when available
+  if (publishedOn) {
+    const year = Number.parseInt(publishedOn.slice(0, 4), 10);
+    if (Number.isFinite(year)) {
+      if (year >= 2023) return 'Scarlet & Violet';
+      if (year >= 2020) return 'Sword & Shield';
+      if (year >= 2017) return 'Sun & Moon';
+      if (year >= 2011) return 'BW & XY Era';
+      if (year >= 2003) return 'EX & DP Era';
+      return 'Classic WotC';
+    }
+  }
+
+  return 'Scarlet & Violet';
+}
+
+/**
+ * Curated fallback pool spanning all 6 Pokémon TCG eras (both raw chase cards
+ * & sealed products) so every round of a 5-round match is a different era even offline.
  */
 export const FALLBACK_CATALOG: readonly PokePriceCatalogItem[] = [
+  // ---- Classic WotC (1999–2002) ----
   {
-    productId: 517045,
-    name: 'Charizard ex',
-    setName: 'Scarlet & Violet: 151',
+    productId: 42382,
+    name: 'Charizard (Holo)',
+    setName: 'Base Set',
+    era: 'Classic WotC',
     kind: 'raw',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/517045_200w.jpg',
-    subtitle: 'Special Illustration Rare • #199/165',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/42382_200w.jpg',
+    subtitle: 'Holo Rare • #4/102',
+    source: 'fallback',
+    marketPrice: 360.0,
+    lowPrice: 290.0,
+    highPrice: 440.0,
+    productUrl: 'https://www.tcgplayer.com/product/42382',
+  },
+  {
+    productId: 86805,
+    name: 'Lugia (Holo)',
+    setName: 'Neo Genesis',
+    era: 'Classic WotC',
+    kind: 'raw',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/86805_200w.jpg',
+    subtitle: 'Holo Rare • #9/111',
+    source: 'fallback',
+    marketPrice: 245.0,
+    lowPrice: 195.0,
+    highPrice: 310.0,
+    productUrl: 'https://www.tcgplayer.com/product/86805',
+  },
+  {
+    productId: 138130,
+    name: 'Base Set Booster Pack (Unlimited)',
+    setName: 'Base Set',
+    era: 'Classic WotC',
+    kind: 'sealed',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/138130_200w.jpg',
+    subtitle: 'Sealed Single Booster Pack',
+    source: 'fallback',
+    marketPrice: 395.0,
+    lowPrice: 350.0,
+    highPrice: 460.0,
+    productUrl: 'https://www.tcgplayer.com/product/138130',
+  },
+  {
+    productId: 138136,
+    name: 'Team Rocket Booster Pack (Unlimited)',
+    setName: 'Team Rocket',
+    era: 'Classic WotC',
+    kind: 'sealed',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/138136_200w.jpg',
+    subtitle: 'Sealed Single Booster Pack',
+    source: 'fallback',
+    marketPrice: 225.0,
+    lowPrice: 195.0,
+    highPrice: 265.0,
+    productUrl: 'https://www.tcgplayer.com/product/138136',
+  },
+
+  // ---- EX & DP Era (2003–2010) ----
+  {
+    productId: 88642,
+    name: 'Rayquaza ex',
+    setName: 'EX Deoxys',
+    era: 'EX & DP Era',
+    kind: 'raw',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/88642_200w.jpg',
+    subtitle: 'Ultra Rare • #102/107',
+    source: 'fallback',
+    marketPrice: 275.0,
+    lowPrice: 225.0,
+    highPrice: 340.0,
+    productUrl: 'https://www.tcgplayer.com/product/88642',
+  },
+  {
+    productId: 85686,
+    name: 'Gengar LV.X',
+    setName: 'Platinum: Arceus',
+    era: 'EX & DP Era',
+    kind: 'raw',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/85686_200w.jpg',
+    subtitle: 'Ultra Rare • #97/99',
+    source: 'fallback',
+    marketPrice: 145.0,
+    lowPrice: 118.0,
+    highPrice: 180.0,
+    productUrl: 'https://www.tcgplayer.com/product/85686',
+  },
+  {
+    productId: 138148,
+    name: 'Diamond & Pearl Base Booster Pack',
+    setName: 'Diamond & Pearl',
+    era: 'EX & DP Era',
+    kind: 'sealed',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/138148_200w.jpg',
+    subtitle: 'Sealed Single Booster Pack',
+    source: 'fallback',
+    marketPrice: 120.0,
+    lowPrice: 100.0,
+    highPrice: 145.0,
+    productUrl: 'https://www.tcgplayer.com/product/138148',
+  },
+  {
+    productId: 138155,
+    name: 'HeartGold & SoulSilver Booster Pack',
+    setName: 'HeartGold & SoulSilver',
+    era: 'EX & DP Era',
+    kind: 'sealed',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/138155_200w.jpg',
+    subtitle: 'Sealed Single Booster Pack',
+    source: 'fallback',
+    marketPrice: 165.0,
+    lowPrice: 140.0,
+    highPrice: 195.0,
+    productUrl: 'https://www.tcgplayer.com/product/138155',
+  },
+
+  // ---- BW & XY Era (2011–2016) ----
+  {
+    productId: 94181,
+    name: 'Gengar EX (Full Art)',
+    setName: 'XY: Phantom Forces',
+    era: 'BW & XY Era',
+    kind: 'raw',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/94181_200w.jpg',
+    subtitle: 'Ultra Rare • #114/119',
+    source: 'fallback',
+    marketPrice: 168.0,
+    lowPrice: 140.0,
+    highPrice: 205.0,
+    productUrl: 'https://www.tcgplayer.com/product/94181',
+  },
+  {
+    productId: 124024,
+    name: 'M Charizard EX (Full Art)',
+    setName: 'XY: Evolutions',
+    era: 'BW & XY Era',
+    kind: 'raw',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/124024_200w.jpg',
+    subtitle: 'Ultra Rare • #101/108',
+    source: 'fallback',
+    marketPrice: 74.0,
+    lowPrice: 62.0,
+    highPrice: 90.0,
+    productUrl: 'https://www.tcgplayer.com/product/124024',
+  },
+  {
+    productId: 123438,
+    name: 'XY Evolutions Booster Box',
+    setName: 'XY: Evolutions',
+    era: 'BW & XY Era',
+    kind: 'sealed',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/123438_200w.jpg',
+    subtitle: 'Sealed Booster Box (36 Packs)',
+    source: 'fallback',
+    marketPrice: 920.0,
+    lowPrice: 840.0,
+    highPrice: 1050.0,
+    productUrl: 'https://www.tcgplayer.com/product/123438',
+  },
+  {
+    productId: 123442,
+    name: 'XY Evolutions Booster Pack',
+    setName: 'XY: Evolutions',
+    era: 'BW & XY Era',
+    kind: 'sealed',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/123442_200w.jpg',
+    subtitle: 'Sealed Single Booster Pack',
+    source: 'fallback',
+    marketPrice: 29.0,
+    lowPrice: 25.0,
+    highPrice: 35.0,
+    productUrl: 'https://www.tcgplayer.com/product/123442',
+  },
+
+  // ---- Sun & Moon (2017–2019) ----
+  {
+    productId: 183847,
+    name: 'Latias & Latios GX (Alternate Full Art)',
+    setName: 'SM: Team Up',
+    era: 'Sun & Moon',
+    kind: 'raw',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/183847_200w.jpg',
+    subtitle: 'Ultra Rare • #170/181',
+    source: 'fallback',
+    marketPrice: 1120.0,
+    lowPrice: 980.0,
+    highPrice: 1300.0,
+    productUrl: 'https://www.tcgplayer.com/product/183847',
+  },
+  {
+    productId: 197848,
+    name: 'Charizard GX (Shiny Full Art)',
+    setName: 'Hidden Fates: Shiny Vault',
+    era: 'Sun & Moon',
+    kind: 'raw',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/197848_200w.jpg',
+    subtitle: 'Shiny Holo Rare • #SV49/SV94',
+    source: 'fallback',
+    marketPrice: 430.0,
+    lowPrice: 385.0,
+    highPrice: 495.0,
+    productUrl: 'https://www.tcgplayer.com/product/197848',
+  },
+  {
+    productId: 196600,
+    name: 'Hidden Fates Elite Trainer Box',
+    setName: 'Hidden Fates',
+    era: 'Sun & Moon',
+    kind: 'sealed',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/196600_200w.jpg',
+    subtitle: 'Sealed Elite Trainer Box',
     source: 'fallback',
     marketPrice: 215.0,
-    lowPrice: 195.0,
-    highPrice: 260.0,
-    productUrl: 'https://www.tcgplayer.com/product/517045',
+    lowPrice: 190.0,
+    highPrice: 250.0,
+    productUrl: 'https://www.tcgplayer.com/product/196600',
   },
+  {
+    productId: 199253,
+    name: 'Cosmic Eclipse Booster Pack',
+    setName: 'SM: Cosmic Eclipse',
+    era: 'Sun & Moon',
+    kind: 'sealed',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/199253_200w.jpg',
+    subtitle: 'Sealed Single Booster Pack',
+    source: 'fallback',
+    marketPrice: 24.5,
+    lowPrice: 21.0,
+    highPrice: 30.0,
+    productUrl: 'https://www.tcgplayer.com/product/199253',
+  },
+
+  // ---- Sword & Shield (2020–2022) ----
   {
     productId: 246723,
     name: 'Umbreon VMAX (Alternate Art Secret)',
     setName: 'SWSH07: Evolving Skies',
+    era: 'Sword & Shield',
     kind: 'raw',
     imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/246723_200w.jpg',
     subtitle: 'Secret Rare • #215/203',
@@ -102,6 +405,7 @@ export const FALLBACK_CATALOG: readonly PokePriceCatalogItem[] = [
     productId: 451834,
     name: 'Lugia V (Alternate Full Art)',
     setName: 'SWSH12: Silver Tempest',
+    era: 'Sword & Shield',
     kind: 'raw',
     imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/451834_200w.jpg',
     subtitle: 'Ultra Rare • #186/195',
@@ -112,139 +416,10 @@ export const FALLBACK_CATALOG: readonly PokePriceCatalogItem[] = [
     productUrl: 'https://www.tcgplayer.com/product/451834',
   },
   {
-    productId: 284137,
-    name: 'Giratina V (Alternate Full Art)',
-    setName: 'SWSH11: Lost Origin',
-    kind: 'raw',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/284137_200w.jpg',
-    subtitle: 'Ultra Rare • #186/196',
-    source: 'fallback',
-    marketPrice: 440.0,
-    lowPrice: 390.0,
-    highPrice: 510.0,
-    productUrl: 'https://www.tcgplayer.com/product/284137',
-  },
-  {
-    productId: 589997,
-    name: 'Pikachu ex',
-    setName: 'SV08: Surging Sparks',
-    kind: 'raw',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/589997_200w.jpg',
-    subtitle: 'Special Illustration Rare • #238/191',
-    source: 'fallback',
-    marketPrice: 365.0,
-    lowPrice: 330.0,
-    highPrice: 425.0,
-    productUrl: 'https://www.tcgplayer.com/product/589997',
-  },
-  {
-    productId: 550241,
-    name: 'Greninja ex',
-    setName: 'SV06: Twilight Masquerade',
-    kind: 'raw',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/550241_200w.jpg',
-    subtitle: 'Special Illustration Rare • #214/167',
-    source: 'fallback',
-    marketPrice: 310.0,
-    lowPrice: 275.0,
-    highPrice: 360.0,
-    productUrl: 'https://www.tcgplayer.com/product/550241',
-  },
-  {
-    productId: 534915,
-    name: 'Mew ex',
-    setName: 'SV: Paldean Fates',
-    kind: 'raw',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/534915_200w.jpg',
-    subtitle: 'Special Illustration Rare • #232/091',
-    source: 'fallback',
-    marketPrice: 295.0,
-    lowPrice: 260.0,
-    highPrice: 340.0,
-    productUrl: 'https://www.tcgplayer.com/product/534915',
-  },
-  {
-    productId: 478099,
-    name: 'Giratina VSTAR (Secret)',
-    setName: 'Crown Zenith: Galarian Gallery',
-    kind: 'raw',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/478099_200w.jpg',
-    subtitle: 'Secret Rare • #GG69/GG70',
-    source: 'fallback',
-    marketPrice: 148.0,
-    lowPrice: 132.0,
-    highPrice: 175.0,
-    productUrl: 'https://www.tcgplayer.com/product/478099',
-  },
-  {
-    productId: 517033,
-    name: 'Zapdos ex',
-    setName: 'Scarlet & Violet: 151',
-    kind: 'raw',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/517033_200w.jpg',
-    subtitle: 'Special Illustration Rare • #202/165',
-    source: 'fallback',
-    marketPrice: 54.0,
-    lowPrice: 46.0,
-    highPrice: 68.0,
-    productUrl: 'https://www.tcgplayer.com/product/517033',
-  },
-  {
-    productId: 517014,
-    name: 'Pikachu',
-    setName: 'Scarlet & Violet: 151',
-    kind: 'raw',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/517014_200w.jpg',
-    subtitle: 'Illustration Rare • #173/165',
-    source: 'fallback',
-    marketPrice: 28.5,
-    lowPrice: 24.0,
-    highPrice: 36.0,
-    productUrl: 'https://www.tcgplayer.com/product/517014',
-  },
-  {
-    productId: 502557,
-    name: '151 Booster Bundle',
-    setName: 'Scarlet & Violet: 151',
-    kind: 'sealed',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/502557_200w.jpg',
-    subtitle: 'Sealed Booster Bundle (6 Packs)',
-    source: 'fallback',
-    marketPrice: 62.0,
-    lowPrice: 55.0,
-    highPrice: 74.0,
-    productUrl: 'https://www.tcgplayer.com/product/502557',
-  },
-  {
-    productId: 502556,
-    name: '151 Elite Trainer Box',
-    setName: 'Scarlet & Violet: 151',
-    kind: 'sealed',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/502556_200w.jpg',
-    subtitle: 'Sealed Elite Trainer Box',
-    source: 'fallback',
-    marketPrice: 135.0,
-    lowPrice: 120.0,
-    highPrice: 158.0,
-    productUrl: 'https://www.tcgplayer.com/product/502556',
-  },
-  {
-    productId: 502561,
-    name: '151 Ultra-Premium Collection',
-    setName: 'Scarlet & Violet: 151',
-    kind: 'sealed',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/502561_200w.jpg',
-    subtitle: 'Sealed Ultra-Premium Collection',
-    source: 'fallback',
-    marketPrice: 235.0,
-    lowPrice: 210.0,
-    highPrice: 270.0,
-    productUrl: 'https://www.tcgplayer.com/product/502561',
-  },
-  {
     productId: 242436,
     name: 'Evolving Skies Booster Box',
     setName: 'SWSH07: Evolving Skies',
+    era: 'Sword & Shield',
     kind: 'sealed',
     imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/242436_200w.jpg',
     subtitle: 'Sealed Booster Box (36 Packs)',
@@ -255,48 +430,10 @@ export const FALLBACK_CATALOG: readonly PokePriceCatalogItem[] = [
     productUrl: 'https://www.tcgplayer.com/product/242436',
   },
   {
-    productId: 242445,
-    name: 'Evolving Skies Booster Pack',
-    setName: 'SWSH07: Evolving Skies',
-    kind: 'sealed',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/242445_200w.jpg',
-    subtitle: 'Sealed Single Booster Pack',
-    source: 'fallback',
-    marketPrice: 19.5,
-    lowPrice: 17.0,
-    highPrice: 24.0,
-    productUrl: 'https://www.tcgplayer.com/product/242445',
-  },
-  {
-    productId: 565606,
-    name: 'Surging Sparks Booster Box',
-    setName: 'SV08: Surging Sparks',
-    kind: 'sealed',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/565606_200w.jpg',
-    subtitle: 'Sealed Booster Box (36 Packs)',
-    source: 'fallback',
-    marketPrice: 215.0,
-    lowPrice: 195.0,
-    highPrice: 245.0,
-    productUrl: 'https://www.tcgplayer.com/product/565606',
-  },
-  {
-    productId: 565608,
-    name: 'Surging Sparks Elite Trainer Box',
-    setName: 'SV08: Surging Sparks',
-    kind: 'sealed',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/565608_200w.jpg',
-    subtitle: 'Sealed Elite Trainer Box',
-    source: 'fallback',
-    marketPrice: 72.0,
-    lowPrice: 64.0,
-    highPrice: 86.0,
-    productUrl: 'https://www.tcgplayer.com/product/565608',
-  },
-  {
     productId: 453462,
     name: 'Crown Zenith Elite Trainer Box',
     setName: 'Crown Zenith',
+    era: 'Sword & Shield',
     kind: 'sealed',
     imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/453462_200w.jpg',
     subtitle: 'Sealed Elite Trainer Box',
@@ -306,31 +443,63 @@ export const FALLBACK_CATALOG: readonly PokePriceCatalogItem[] = [
     highPrice: 105.0,
     productUrl: 'https://www.tcgplayer.com/product/453462',
   },
+
+  // ---- Scarlet & Violet (2023–Present) ----
   {
-    productId: 543843,
-    name: 'Twilight Masquerade Booster Box',
-    setName: 'SV06: Twilight Masquerade',
-    kind: 'sealed',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/543843_200w.jpg',
-    subtitle: 'Sealed Booster Box (36 Packs)',
+    productId: 517045,
+    name: 'Charizard ex',
+    setName: 'Scarlet & Violet: 151',
+    era: 'Scarlet & Violet',
+    kind: 'raw',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/517045_200w.jpg',
+    subtitle: 'Special Illustration Rare • #199/165',
     source: 'fallback',
-    marketPrice: 188.0,
-    lowPrice: 170.0,
-    highPrice: 215.0,
-    productUrl: 'https://www.tcgplayer.com/product/543843',
+    marketPrice: 215.0,
+    lowPrice: 195.0,
+    highPrice: 260.0,
+    productUrl: 'https://www.tcgplayer.com/product/517045',
   },
   {
-    productId: 593355,
-    name: 'Prismatic Evolutions Elite Trainer Box',
-    setName: 'SV: Prismatic Evolutions',
+    productId: 589997,
+    name: 'Pikachu ex',
+    setName: 'SV08: Surging Sparks',
+    era: 'Scarlet & Violet',
+    kind: 'raw',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/589997_200w.jpg',
+    subtitle: 'Special Illustration Rare • #238/191',
+    source: 'fallback',
+    marketPrice: 365.0,
+    lowPrice: 330.0,
+    highPrice: 425.0,
+    productUrl: 'https://www.tcgplayer.com/product/589997',
+  },
+  {
+    productId: 502556,
+    name: '151 Elite Trainer Box',
+    setName: 'Scarlet & Violet: 151',
+    era: 'Scarlet & Violet',
     kind: 'sealed',
-    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/593355_200w.jpg',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/502556_200w.jpg',
     subtitle: 'Sealed Elite Trainer Box',
     source: 'fallback',
-    marketPrice: 112.0,
-    lowPrice: 98.0,
-    highPrice: 135.0,
-    productUrl: 'https://www.tcgplayer.com/product/593355',
+    marketPrice: 135.0,
+    lowPrice: 120.0,
+    highPrice: 158.0,
+    productUrl: 'https://www.tcgplayer.com/product/502556',
+  },
+  {
+    productId: 565606,
+    name: 'Surging Sparks Booster Box',
+    setName: 'SV08: Surging Sparks',
+    era: 'Scarlet & Violet',
+    kind: 'sealed',
+    imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/565606_200w.jpg',
+    subtitle: 'Sealed Booster Box (36 Packs)',
+    source: 'fallback',
+    marketPrice: 215.0,
+    lowPrice: 195.0,
+    highPrice: 245.0,
+    productUrl: 'https://www.tcgplayer.com/product/565606',
   },
 ];
 
@@ -351,14 +520,16 @@ function inferSealedSubtitle(name: string): string {
 
 /**
  * Pure parser joining TCGCSV products + prices for one Pokémon set group into
- * clean raw card & sealed product catalog items.
+ * clean raw card & sealed product catalog items tagged with their era.
  */
 export function parseTcgCsvGroupProducts(
   groupName: string,
   products: readonly TcgCsvProduct[],
-  prices: readonly TcgCsvPrice[]
+  prices: readonly TcgCsvPrice[],
+  publishedOn?: string
 ): PokePriceCatalogItem[] {
-  // Choose the highest non-null marketPrice entry per productId
+  const era = inferPokemonEra(groupName, publishedOn);
+
   const bestPriceByProduct = new Map<number, TcgCsvPrice>();
   for (const price of prices) {
     const val = price.marketPrice ?? price.midPrice;
@@ -392,7 +563,6 @@ export function parseTcgCsvGroupProducts(
 
     if (!isRawCard && !isSealed) continue;
 
-    // Filter out bulk pennies and extreme outliers so guessing stays fun
     if (isRawCard && (marketPrice < 6 || marketPrice > 4000)) continue;
     if (isSealed && (marketPrice < 4 || marketPrice > 4000)) continue;
 
@@ -412,6 +582,7 @@ export function parseTcgCsvGroupProducts(
       productId: prod.productId,
       name: prod.name.trim(),
       setName: groupName.trim(),
+      era,
       kind,
       imageUrl: prod.imageUrl,
       subtitle: subtitleParts.join(' • ') || (isRawCard ? 'Raw Card' : 'Sealed Product'),
@@ -434,6 +605,7 @@ export function parseTcgCsvGroupProducts(
 
 export class TcgCsvCatalogService {
   private liveItems: PokePriceCatalogItem[] = [];
+  private usdToCad = DEFAULT_USD_TO_CAD;
   private lastLoadedAt = 0;
   private inflight: Promise<void> | null = null;
   private lastError: string | null = null;
@@ -441,6 +613,22 @@ export class TcgCsvCatalogService {
 
   constructor(fetchImpl: typeof fetch = fetch) {
     this.fetchImpl = fetchImpl;
+  }
+
+  getUsdToCadRate(): number {
+    return this.usdToCad;
+  }
+
+  private async refreshExchangeRate(): Promise<void> {
+    try {
+      const fx = await this.fetchJson<{ rates?: { CAD?: number } }>(FX_API_URL);
+      const rate = fx.rates?.CAD;
+      if (typeof rate === 'number' && Number.isFinite(rate) && rate > 0.5 && rate < 3) {
+        this.usdToCad = Math.round(rate * 1000) / 1000;
+      }
+    } catch {
+      // Keep current/default USD->CAD rate if FX endpoint is unreachable
+    }
   }
 
   private async fetchJson<T>(url: string): Promise<T> {
@@ -457,10 +645,6 @@ export class TcgCsvCatalogService {
     return (await res.json()) as T;
   }
 
-  /**
-   * Triggers a background refresh if the cache is empty or stale (> 12h).
-   * Never throws — falls back gracefully to FALLBACK_CATALOG if offline.
-   */
   refreshInBackground(): void {
     const fresh =
       this.liveItems.length > 0 && Date.now() - this.lastLoadedAt < CACHE_TTL_MS;
@@ -476,35 +660,46 @@ export class TcgCsvCatalogService {
   }
 
   async refresh(): Promise<void> {
+    await this.refreshExchangeRate();
+
     const groupsRes = await this.fetchJson<{ results?: TcgCsvGroup[] }>(
       `${TCGCSV_BASE}/groups`
     );
     const allGroups = groupsRes.results ?? [];
     if (allGroups.length === 0) return;
 
-    // Pick iconic featured sets + latest released sets (up to 8 groups to stay fast & polite)
+    // Pick 2 iconic sets from EACH of the 6 Pokémon TCG eras so live games always span distinct eras
     const chosen: TcgCsvGroup[] = [];
     const seenIds = new Set<number>();
 
-    for (const pattern of FEATURED_SET_PATTERNS) {
-      const match = allGroups.find(
-        (g) => !seenIds.has(g.groupId) && pattern.test(g.name)
-      );
-      if (match) {
-        chosen.push(match);
-        seenIds.add(match.groupId);
+    for (const era of POKEMON_ERAS) {
+      const patterns = FEATURED_SETS_BY_ERA[era];
+      let addedForEra = 0;
+
+      for (const pattern of patterns) {
+        const match = allGroups.find(
+          (g) => !seenIds.has(g.groupId) && pattern.test(g.name)
+        );
+        if (match) {
+          chosen.push(match);
+          seenIds.add(match.groupId);
+          addedForEra++;
+          if (addedForEra >= 2) break;
+        }
       }
-      if (chosen.length >= 6) break;
-    }
 
-    const newest = [...allGroups]
-      .filter((g) => g.publishedOn && !seenIds.has(g.groupId))
-      .sort((a, b) => (b.publishedOn ?? '').localeCompare(a.publishedOn ?? ''))
-      .slice(0, 3);
-
-    for (const g of newest) {
-      chosen.push(g);
-      seenIds.add(g.groupId);
+      // If regex didn't find 2 sets for this era, fall back to date/name era matching
+      if (addedForEra < 2) {
+        for (const g of allGroups) {
+          if (seenIds.has(g.groupId)) continue;
+          if (inferPokemonEra(g.name, g.publishedOn) === era) {
+            chosen.push(g);
+            seenIds.add(g.groupId);
+            addedForEra++;
+            if (addedForEra >= 2) break;
+          }
+        }
+      }
     }
 
     const collected: PokePriceCatalogItem[] = [];
@@ -521,7 +716,8 @@ export class TcgCsvCatalogService {
         return parseTcgCsvGroupProducts(
           group.name,
           productsRes.results ?? [],
-          pricesRes.results ?? []
+          pricesRes.results ?? [],
+          group.publishedOn
         );
       })
     );
@@ -551,17 +747,44 @@ export class TcgCsvCatalogService {
   }
 
   /**
-   * Picks `count` balanced items (mix of raw chase cards & sealed products)
-   * without duplicates for a PokéPrice match.
+   * Picks `count` items where EVERY round comes from a distinct Pokémon TCG era,
+   * weighted heavily toward raw cards with at most `maxSealed` (default 1) sealed item.
    */
   pickMatchItems(
     count: number,
-    rng: () => number = Math.random
-  ): { items: PokePriceCatalogItem[]; source: 'tcgcsv' | 'fallback' } {
+    rng: () => number = Math.random,
+    maxSealed = 1
+  ): {
+    items: PokePriceCatalogItem[];
+    source: 'tcgcsv' | 'fallback';
+    currency: 'CAD';
+    fxRate: number;
+  } {
     const { items, source } = this.getActiveCatalog();
 
-    const raws = items.filter((i) => i.kind === 'raw');
-    const sealed = items.filter((i) => i.kind === 'sealed');
+    // Group active items by era, supplementing missing eras from FALLBACK_CATALOG if needed
+    const byEra = new Map<string, PokePriceCatalogItem[]>();
+    for (const item of items) {
+      const bucket = byEra.get(item.era) ?? [];
+      bucket.push(item);
+      byEra.set(item.era, bucket);
+    }
+
+    if (byEra.size < count) {
+      for (const fb of FALLBACK_CATALOG) {
+        if (!byEra.has(fb.era)) {
+          byEra.set(fb.era, [fb]);
+        } else if (source === 'fallback') {
+          // already present
+        } else {
+          // only supplement eras that were completely missing from live fetch
+          const existing = byEra.get(fb.era)!;
+          if (existing.every((e) => e.source === 'fallback')) {
+            existing.push(fb);
+          }
+        }
+      }
+    }
 
     const shuffle = <T,>(arr: T[]): T[] => {
       const copy = [...arr];
@@ -572,33 +795,49 @@ export class TcgCsvCatalogService {
       return copy;
     };
 
-    const shuffledRaw = shuffle(raws);
-    const shuffledSealed = shuffle(sealed);
-
-    // Interleave raw and sealed so every 5-round game feels varied!
+    // Shuffle distinct eras so each round gets a different era!
+    const distinctEras = shuffle(Array.from(byEra.keys()));
     const picked: PokePriceCatalogItem[] = [];
-    const startWithSealed = rng() < 0.5;
-    let rIdx = 0;
-    let sIdx = 0;
+    const usedIds = new Set<number>();
+
+    // Weight heavily toward raw cards: at most 1 sealed item per match by default (0 or 1)
+    const sealedCap = Math.max(0, Math.min(maxSealed, count));
+    const roll = rng();
+    const desiredSealed = Math.min(
+      sealedCap,
+      roll < 0.2 ? 0 : 1
+    );
+
+    const slotIndices = shuffle(Array.from({ length: count }, (_, idx) => idx));
+    const sealedSlots = new Set<number>(slotIndices.slice(0, desiredSealed));
+    let sealedCount = 0;
 
     for (let i = 0; i < count; i++) {
-      const wantSealed = startWithSealed ? i % 2 === 0 : i % 2 === 1;
-      if (wantSealed && sIdx < shuffledSealed.length) {
-        picked.push(shuffledSealed[sIdx++]);
-      } else if (!wantSealed && rIdx < shuffledRaw.length) {
-        picked.push(shuffledRaw[rIdx++]);
-      } else if (rIdx < shuffledRaw.length) {
-        picked.push(shuffledRaw[rIdx++]);
-      } else if (sIdx < shuffledSealed.length) {
-        picked.push(shuffledSealed[sIdx++]);
-      }
+      const era = distinctEras[i % distinctEras.length];
+      const pool = (byEra.get(era) ?? []).filter((item) => !usedIds.has(item.productId));
+      if (pool.length === 0) continue;
+
+      const wantSealed = sealedSlots.has(i) && sealedCount < sealedCap;
+      const preferredKind: PokePriceItemKind = wantSealed ? 'sealed' : 'raw';
+      const kindPool = pool.filter((item) => item.kind === preferredKind);
+      const candidates = kindPool.length > 0 ? kindPool : pool;
+
+      const chosen = candidates[Math.floor(rng() * candidates.length)];
+      if (chosen.kind === 'sealed') sealedCount++;
+      picked.push(convertItemToCad(chosen, this.usdToCad));
+      usedIds.add(chosen.productId);
     }
 
-    return { items: picked, source };
+    return {
+      items: picked,
+      source,
+      currency: 'CAD',
+      fxRate: this.usdToCad,
+    };
   }
 
   /**
-   * Single-item lookup helper by name/set query (supports optional raw/sealed filter).
+   * Single-item lookup helper by name/set/era query (supports optional raw/sealed filter).
    */
   async lookupSingle(
     query: string,
@@ -621,7 +860,7 @@ export class TcgCsvCatalogService {
     let bestScore = 0;
 
     for (const item of filtered) {
-      const haystack = `${item.name} ${item.setName} ${item.subtitle}`.toLowerCase();
+      const haystack = `${item.name} ${item.setName} ${item.era} ${item.subtitle}`.toLowerCase();
       let score = 0;
       if (item.name.toLowerCase() === clean) score += 100;
       else if (item.name.toLowerCase().includes(clean)) score += 50;
@@ -641,11 +880,13 @@ export class TcgCsvCatalogService {
       }
     }
 
-    return bestScore > 0 ? best : null;
+    return bestScore > 0 && best ? convertItemToCad(best, this.usdToCad) : null;
   }
 
   getStatus(): {
     source: 'tcgcsv' | 'fallback';
+    currency: 'CAD';
+    fxRate: number;
     liveCount: number;
     fallbackCount: number;
     lastLoadedAt: number;
@@ -653,6 +894,8 @@ export class TcgCsvCatalogService {
   } {
     return {
       source: this.liveItems.length >= 10 ? 'tcgcsv' : 'fallback',
+      currency: 'CAD',
+      fxRate: this.usdToCad,
       liveCount: this.liveItems.length,
       fallbackCount: FALLBACK_CATALOG.length,
       lastLoadedAt: this.lastLoadedAt,

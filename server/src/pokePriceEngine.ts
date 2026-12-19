@@ -17,6 +17,8 @@ export interface PokePriceConfig {
   maxGuesses?: number;
   winTolerance?: number;
   closeTolerance?: number;
+  currency?: 'CAD' | 'USD';
+  fxRate?: number;
   countdownMs?: number;
   roundMs?: number;
   revealMs?: number;
@@ -43,6 +45,8 @@ export class PokePriceGame {
   private readonly maxGuesses: number;
   private readonly winTolerance: number;
   private readonly closeTolerance: number;
+  private readonly currency: 'CAD' | 'USD';
+  private readonly fxRate: number;
   private readonly countdownMs: number;
   private readonly roundMs: number;
   private readonly revealMs: number;
@@ -79,6 +83,8 @@ export class PokePriceGame {
     this.maxGuesses = config.maxGuesses ?? DEFAULT_MAX_GUESSES;
     this.winTolerance = config.winTolerance ?? DEFAULT_WIN_TOLERANCE;
     this.closeTolerance = config.closeTolerance ?? DEFAULT_CLOSE_TOLERANCE;
+    this.currency = config.currency ?? 'CAD';
+    this.fxRate = config.fxRate ?? 1.44;
     this.countdownMs = config.countdownMs ?? DEFAULT_COUNTDOWN_MS;
     this.roundMs = config.roundMs ?? DEFAULT_ROUND_MS;
     this.revealMs = config.revealMs ?? DEFAULT_REVEAL_MS;
@@ -120,6 +126,7 @@ export class PokePriceGame {
       productId: item.productId,
       name: item.name,
       setName: item.setName,
+      era: item.era,
       kind: item.kind,
       imageUrl: item.imageUrl,
       subtitle: item.subtitle,
@@ -422,6 +429,8 @@ export class PokePriceGame {
       totalRounds: this.totalRounds,
       maxGuesses: this.maxGuesses,
       winTolerance: this.winTolerance,
+      currency: this.currency,
+      fxRate: this.fxRate,
       currentItem: this.currentItem ? this.toPublicItem(this.currentItem) : null,
       lastReveal: this.lastReveal
         ? {

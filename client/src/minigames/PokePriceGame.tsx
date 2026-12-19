@@ -56,8 +56,9 @@ function vibrate(pattern: number | number[]): void {
   }
 }
 
-function formatUsd(amount: number): string {
-  return `$${amount.toLocaleString('en-US', {
+function formatCurrency(amount: number, currency: 'CAD' | 'USD' = 'CAD'): string {
+  const prefix = currency === 'CAD' ? 'CA$' : '$';
+  return `${prefix}${amount.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -231,7 +232,7 @@ export function PokePriceHostView({
             </span>
           )}
           <span className="rounded-full bg-[#242044] border border-white/12 px-3 py-1 text-[11px] font-semibold text-[#B9B4D9]">
-            {game.dataSource === 'tcgcsv' ? 'Live TCGCSV Prices' : 'Offline Price Pool'}
+            {game.dataSource === 'tcgcsv' ? 'Live TCGCSV' : 'Offline Pool'} • {game.currency} (1 USD = {game.fxRate.toFixed(2)} CAD)
           </span>
         </div>
 
@@ -296,7 +297,7 @@ export function PokePriceHostView({
             {countdownSec}
           </div>
           <p className="text-sm sm:text-base text-[#C7C2E6] max-w-xl m-0">
-            5 Pokémon cards &amp; sealed products! You get <strong>6 guesses</strong> per item with ⬆️ Higher / ⬇️ Lower &amp; Hot/Cold hints — land within <strong>±5%</strong> of market price to score big!
+            5 Pokémon cards &amp; sealed products in <strong>Canadian Dollars ({game.currency})</strong>! You get <strong>6 guesses</strong> per item with ⬆️ Higher / ⬇️ Lower &amp; Hot/Cold hints — land within <strong>±5%</strong> of market price to score big!
           </p>
         </div>
       ) : game.phase === 'guessing' && game.currentItem ? (
@@ -340,6 +341,9 @@ export function PokePriceHostView({
                   >
                     {game.currentItem.kind === 'sealed' ? 'Sealed Product' : 'Raw Card'}
                   </span>
+                  <span className="rounded-full bg-[#A970FF]/20 border border-[#A970FF]/50 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#D8BFFF]">
+                    {game.currentItem.era}
+                  </span>
                   <span className="rounded-full bg-white/8 px-3 py-0.5 text-xs font-bold text-[#C7C2E6]">
                     {game.currentItem.setName}
                   </span>
@@ -354,10 +358,10 @@ export function PokePriceHostView({
 
                 <div className="mt-2 rounded-2xl bg-[#131026] border-2 border-dashed border-[#FFCB05]/50 px-6 py-3 inline-flex items-center gap-3">
                   <span className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#9A93C2]">
-                    Market Price
+                    Market Price ({game.currency})
                   </span>
                   <span className="font-display text-3xl sm:text-4xl text-[#FFCB05] tracking-wider">
-                    $???.??
+                    CA$???.??
                   </span>
                 </div>
 
@@ -426,23 +430,23 @@ export function PokePriceHostView({
                   {reveal.item.name}
                 </h2>
                 <p className="text-xs text-[#B9B4D9] m-0 mt-0.5">
-                  {reveal.item.setName} • {reveal.item.subtitle}
+                  {reveal.item.era} • {reveal.item.setName} • {reveal.item.subtitle}
                 </p>
               </div>
             </div>
 
             <div className="text-center sm:text-right">
               <div className="text-xs font-bold uppercase tracking-wider text-[#9A93C2]">
-                TCGplayer Market Price
+                TCGplayer Market Price ({game.currency})
               </div>
               <div className="font-display text-4xl sm:text-5xl text-[#2CEAA3] drop-shadow-[0_4px_0_rgba(10,8,24,0.7)]">
-                {formatUsd(reveal.marketPrice)}
+                {formatCurrency(reveal.marketPrice, game.currency)}
               </div>
               {(reveal.lowPrice !== null || reveal.highPrice !== null) && (
                 <div className="text-xs font-semibold text-[#9A93C2] mt-0.5">
-                  {reveal.lowPrice !== null ? `Low ${formatUsd(reveal.lowPrice)}` : ''}
+                  {reveal.lowPrice !== null ? `Low ${formatCurrency(reveal.lowPrice, game.currency)}` : ''}
                   {reveal.lowPrice !== null && reveal.highPrice !== null ? ' • ' : ''}
-                  {reveal.highPrice !== null ? `High ${formatUsd(reveal.highPrice)}` : ''}
+                  {reveal.highPrice !== null ? `High ${formatCurrency(reveal.highPrice, game.currency)}` : ''}
                 </div>
               )}
             </div>
@@ -468,7 +472,7 @@ export function PokePriceHostView({
                         {p.solvedCurrentRound
                           ? `Bullseye in ${p.currentGuesses.length}/${game.maxGuesses}!`
                           : p.lastRoundClosestGuess !== null
-                            ? `Closest: ${formatUsd(p.lastRoundClosestGuess)}`
+                            ? `Closest: ${formatCurrency(p.lastRoundClosestGuess, game.currency)}`
                             : 'No guess'}
                       </div>
                     </div>
@@ -632,12 +636,12 @@ export function PokePricePlayerView({
       }
     }
     if (floor !== null && ceil !== null && floor < ceil) {
-      return `Between ${formatUsd(floor)} and ${formatUsd(ceil)}`;
+      return `Between ${formatCurrency(floor, game?.currency)} and ${formatCurrency(ceil, game?.currency)}`;
     }
-    if (floor !== null) return `Higher than ${formatUsd(floor)}`;
-    if (ceil !== null) return `Lower than ${formatUsd(ceil)}`;
+    if (floor !== null) return `Higher than ${formatCurrency(floor, game?.currency)}`;
+    if (ceil !== null) return `Lower than ${formatCurrency(ceil, game?.currency)}`;
     return null;
-  }, [myClues]);
+  }, [myClues, game?.currency]);
 
   if (!game) {
     return (
@@ -759,7 +763,7 @@ export function PokePricePlayerView({
               {Math.max(1, Math.ceil(remainingMs / 1000))}
             </div>
             <p className="text-xs text-[#C7C2E6] m-0">
-              Guess the market price within ±5% in 6 tries!
+              Guess the market price in <strong>{game.currency}</strong> within ±5% in 6 tries!
             </p>
           </div>
         )}
@@ -779,6 +783,9 @@ export function PokePricePlayerView({
                     }`}
                   >
                     {game.currentItem.kind === 'sealed' ? 'Sealed' : 'Raw'}
+                  </span>
+                  <span className="rounded-full bg-[#A970FF]/20 px-2 py-0.5 text-[10px] font-extrabold text-[#D8BFFF] shrink-0">
+                    {game.currentItem.era}
                   </span>
                   <span className="text-[11px] text-[#9A93C2] truncate">
                     {game.currentItem.setName}
@@ -815,7 +822,7 @@ export function PokePricePlayerView({
                     className={`h-9 rounded-xl border px-3 flex items-center justify-between text-xs font-extrabold animate-pop-in ${vis.bg}`}
                   >
                     <span className="font-display text-sm">
-                      {formatUsd(clue.amount)}
+                      {formatCurrency(clue.amount, game.currency)}
                     </span>
                     <span>{vis.label}</span>
                   </div>
@@ -850,8 +857,8 @@ export function PokePricePlayerView({
                 )}
 
                 <div key={shakeKey} className={`relative ${error ? 'animate-shake' : ''}`}>
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 font-display text-2xl text-[#FFCB05]">
-                    $
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-display text-lg text-[#FFCB05]">
+                    {game.currency === 'CAD' ? 'CA$' : '$'}
                   </span>
                   <input
                     ref={inputRef}
@@ -866,7 +873,7 @@ export function PokePricePlayerView({
                       if (error) setError(null);
                     }}
                     placeholder="0.00"
-                    className={`w-full rounded-2xl bg-[#120F26] border-2 pl-9 pr-4 py-3.5 text-center font-display text-2xl text-white focus:outline-none ${
+                    className={`w-full rounded-2xl bg-[#120F26] border-2 pl-14 pr-4 py-3.5 text-center font-display text-2xl text-white focus:outline-none ${
                       error
                         ? 'border-[#FF5C8A]'
                         : 'border-white/20 focus:border-[#FFCB05]'
@@ -898,10 +905,10 @@ export function PokePricePlayerView({
         {game.phase === 'round_result' && reveal && (
           <div className="arcade-panel rounded-3xl p-6 text-center flex flex-col items-center gap-3 border-[#2CEAA3]/55">
             <span className="rounded-full bg-[#2CEAA3]/20 border border-[#2CEAA3]/50 px-4 py-1 text-xs font-extrabold uppercase tracking-widest text-[#2CEAA3]">
-              Market Price
+              Market Price ({game.currency})
             </span>
             <div className="font-display text-5xl text-[#2CEAA3]">
-              {formatUsd(reveal.marketPrice)}
+              {formatCurrency(reveal.marketPrice, game.currency)}
             </div>
             <div className="text-sm font-bold text-white">{reveal.item.name}</div>
             {myState && (
@@ -913,7 +920,7 @@ export function PokePricePlayerView({
                   {myState.solvedCurrentRound
                     ? `Bullseye in ${myState.currentGuesses.length}/${game.maxGuesses} tries!`
                     : myState.lastRoundClosestGuess !== null
-                      ? `Your closest guess: ${formatUsd(myState.lastRoundClosestGuess)}`
+                      ? `Your closest guess: ${formatCurrency(myState.lastRoundClosestGuess, game.currency)}`
                       : 'No guess submitted'}
                 </div>
               </div>

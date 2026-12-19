@@ -191,6 +191,8 @@ export interface PokePricePublicItem {
   productId: number;
   name: string;
   setName: string;
+  /** Pokémon TCG era label (e.g. "Classic WotC", "Sun & Moon", "Sword & Shield", "Scarlet & Violet") */
+  era: string;
   kind: PokePriceItemKind;
   imageUrl: string;
   /** e.g. "Special Illustration Rare • #199/165" or "Elite Trainer Box" */
@@ -240,6 +242,9 @@ export interface PokePriceState {
   maxGuesses: number;
   /** Tolerance threshold as fraction (0.05 = within 5%) */
   winTolerance: number;
+  currency: 'CAD' | 'USD';
+  /** Exchange rate applied from TCGplayer USD to display currency (e.g. 1.44 for CAD) */
+  fxRate: number;
   currentItem: PokePricePublicItem | null;
   lastReveal: PokePriceRoundReveal | null;
   phaseStartedAt: number;
