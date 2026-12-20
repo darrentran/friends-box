@@ -15,6 +15,35 @@ const EDMONTON_MAX_BOUNDS: [[number, number], [number, number]] = [
 
 const OPENFREEMAP_LIBERTY_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
+function makeRasterFallbackStyle(tileUrl: string): StyleSpecification {
+  return {
+    version: 8,
+    sources: {
+      'raster-tiles': {
+        type: 'raster',
+        tiles: [tileUrl],
+        tileSize: 256,
+      },
+    },
+    layers: [
+      {
+        id: 'raster-layer',
+        type: 'raster',
+        source: 'raster-tiles',
+      },
+    ],
+  };
+}
+
+const FALLBACK_STYLES = {
+  nolabels: makeRasterFallbackStyle(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+  ),
+  labeled: makeRasterFallbackStyle(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+  ),
+};
+
 let cachedLabeledStyle: StyleSpecification | null = null;
 let cachedNoLabelsStyle: StyleSpecification | null = null;
 let stylePromise: Promise<{
@@ -30,12 +59,15 @@ async function loadOpenFreeMapStyles(): Promise<{
     return { labeled: cachedLabeledStyle, nolabels: cachedNoLabelsStyle };
   }
   if (!stylePromise) {
-    stylePromise = fetch(OPENFREEMAP_LIBERTY_URL)
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    stylePromise = fetch(OPENFREEMAP_LIBERTY_URL, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error(`Style HTTP ${res.status}`);
         return res.json() as Promise<StyleSpecification>;
       })
       .then((raw) => {
+        clearTimeout(timeout);
         const labeled = structuredClone(raw);
         const nolabels: StyleSpecification = {
           ...structuredClone(raw),
@@ -47,9 +79,10 @@ async function loadOpenFreeMapStyles(): Promise<{
         cachedNoLabelsStyle = nolabels;
         return { labeled, nolabels };
       })
-      .catch((err) => {
+      .catch(() => {
+        clearTimeout(timeout);
         stylePromise = null;
-        throw err;
+        return FALLBACK_STYLES;
       });
   }
   return stylePromise;
@@ -233,6 +266,7 @@ export function EdmontonSlippyMap({
   onSelectPinRef.current = onSelectPin;
   const [mapError, setMapError] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const mapReadyRef = useRef(false);
 
   // Initialize MapLibre GL map once per tileStyle/interactive/globalMode
   useEffect(() => {
@@ -244,6 +278,7 @@ export function EdmontonSlippyMap({
     let ro: ResizeObserver | null = null;
     setMapError(null);
     setMapReady(false);
+    mapReadyRef.current = false;
 
     loadOpenFreeMapStyles()
       .then((styles) => {
@@ -286,13 +321,15 @@ export function EdmontonSlippyMap({
 
         map.on('load', () => {
           if (cancelled || !map) return;
+          mapReadyRef.current = true;
           setMapReady(true);
+          setMapError(null);
           map.resize();
           renderRevealOverlays(map, targetPin, revealGuesses, revealMarkersRef, globalMode);
         });
 
         map.on('error', (ev) => {
-          if (cancelled) return;
+          if (cancelled || mapReadyRef.current) return;
           const msg = ev.error?.message;
           if (msg) setMapError(msg);
         });
@@ -370,10 +407,12 @@ export function EdmontonSlippyMap({
     <div
       className={`relative w-full overflow-hidden rounded-2xl border-2 border-white/15 bg-[#D9E6F2] select-none ${className}`}
     >
-      <div
-        ref={containerRef}
-        className={`w-full h-full ${interactive ? 'cursor-crosshair' : ''}`}
-      />
+      <div className="absolute inset-0">
+        <div
+          ref={containerRef}
+          className={`w-full h-full ${interactive ? 'cursor-crosshair' : ''}`}
+        />
+      </div>
 
       {!mapReady && !mapError && (
         <div className="absolute inset-0 flex items-center justify-center bg-[#181432]/65 text-xs font-bold text-[#C7C2E6] pointer-events-none">

@@ -29,7 +29,7 @@ export interface EdmontonMapTapConfig {
 
 const DEFAULT_TOTAL_ROUNDS = 5;
 const DEFAULT_COUNTDOWN_MS = 3000;
-const DEFAULT_PINNING_MS = 28_000;
+const DEFAULT_PINNING_MS = 40_000;
 const DEFAULT_REVEAL_MS = 6000;
 
 interface PendingGuess {

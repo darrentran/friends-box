@@ -657,7 +657,7 @@ export function EdmontonTapPlayerView({
                     setError(null);
                     vibrate(12);
                   }}
-                  className="flex-1 min-h-[310px]"
+                  className="h-[340px] sm:h-[380px]"
                 />
 
                 {error && (
