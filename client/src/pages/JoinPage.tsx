@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AVATARS,
+  GAME_MODE_MAP,
   MINIGAMES,
   MINIGAME_MAP,
   ROOM_CODE_LENGTH,
   type AvatarId,
+  type GameMode,
   type MinigameId,
   type Player,
   type RoomState,
@@ -18,6 +20,15 @@ import {
 import { Logo } from '../components/Logo';
 import { AvatarArt } from '../components/AvatarArt';
 import { MinigameIcon } from '../components/MinigameIcon';
+import {
+  GameModeSelector,
+  SessionFinaleView,
+  SessionLeaderboardPanel,
+  formatSessionBadge,
+  getModeEmoji,
+  getNextFullTourGame,
+  isActiveMinigameOver,
+} from '../components/SessionLeaderboard';
 import { MINIGAME_MODULES } from '../minigames/registry';
 
 interface JoinPageProps {
@@ -49,6 +60,7 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
   const [room, setRoom] = useState<RoomState | null>(null);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [connected, setConnected] = useState(true);
+  const [showLeaderboardModal, setShowLeaderboardModal] = useState(false);
 
   const codeRefs = useRef<Array<HTMLInputElement | null>>([]);
   const joinedCodeRef = useRef<string | null>(null);
@@ -250,8 +262,26 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
     });
   }
 
-  function handleVipOpenVoting() {
-    getSocket().emit('player:vip_open_voting', (res) => {
+  function handleVipSelectMode(mode: GameMode) {
+    getSocket().emit('player:vip_set_game_mode', { mode }, (res) => {
+      if (res && !res.ok) setError(res.error);
+    });
+  }
+
+  function handleVipStartSession(mode?: GameMode) {
+    getSocket().emit('player:vip_start_session', { mode }, (res) => {
+      if (res && !res.ok) setError(res.error);
+    });
+  }
+
+  function handleVipAdvanceSession() {
+    getSocket().emit('player:vip_advance_session', (res) => {
+      if (res && !res.ok) setError(res.error);
+    });
+  }
+
+  function handleVipEndSession() {
+    getSocket().emit('player:vip_end_session', (res) => {
       if (res && !res.ok) setError(res.error);
     });
   }
@@ -418,6 +448,15 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
       ? MINIGAME_MODULES[room.activeMinigameId].PlayerView
       : null;
 
+  const modeDef = GAME_MODE_MAP[room.session.mode];
+  const activeGameFinished = isActiveMinigameOver(room);
+  const nextFullGameId = getNextFullTourGame(room);
+  const hasAnyLeaderboardData =
+    room.session.gamesCompleted > 0 ||
+    room.modeLeaderboards.blitz.length > 0 ||
+    room.modeLeaderboards.full.length > 0 ||
+    room.modeLeaderboards.unlimited.length > 0;
+
   return (
     <div className="arcade-backdrop min-h-[100dvh] flex flex-col px-4 pt-3 pb-4">
       {/* Compact Sticky Mobile Header */}
@@ -434,12 +473,26 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
               )}
             </div>
             <span className="text-[11px] text-[#9A93C2]">
-              {connected ? 'Connected' : 'Reconnecting…'}
+              {room.phase === 'lobby'
+                ? connected
+                  ? 'Connected'
+                  : 'Reconnecting…'
+                : formatSessionBadge(room)}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {hasAnyLeaderboardData && room.phase !== 'session_over' && (
+            <button
+              id="player-leaderboard-btn"
+              type="button"
+              onClick={() => setShowLeaderboardModal(true)}
+              className="rounded-full bg-[#FFC947]/15 border border-[#FFC947]/45 px-2.5 py-1 text-[11px] font-extrabold text-[#FFC947] cursor-pointer"
+            >
+              🏆
+            </button>
+          )}
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#242044] border border-white/15 px-3 py-1 text-xs font-bold">
             <span
               className={`w-2 h-2 rounded-full ${
@@ -508,6 +561,18 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
                 ))}
               </div>
             </div>
+
+            <div className="mt-4 w-full text-left">
+              <GameModeSelector
+                selectedMode={room.session.mode}
+                canSelect={me.isVip}
+                onSelect={handleVipSelectMode}
+                compact
+              />
+              <p className="text-[11px] text-[#B9B4D9] text-center mt-2 mb-0">
+                {getModeEmoji(modeDef.id)} <strong>{modeDef.title}:</strong> {modeDef.description}
+              </p>
+            </div>
           </div>
 
           <div className="safe-bottom">
@@ -515,14 +580,18 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
               <button
                 id="vip-open-voting-btn"
                 type="button"
-                onClick={handleVipOpenVoting}
+                onClick={() => handleVipStartSession()}
                 className="btn-tactile btn-primary-gold w-full rounded-2xl py-4 text-lg"
               >
-                START MINIGAME VOTE →
+                {room.session.mode === 'full'
+                  ? `START FULL TOUR (${modeDef.targetGames} GAMES) ▶`
+                  : room.session.mode === 'blitz'
+                    ? `START BLITZ (${modeDef.targetGames} GAMES) →`
+                    : 'START UNLIMITED →'}
               </button>
             ) : (
               <div className="rounded-2xl bg-white/6 border border-white/10 p-3.5 text-center text-xs font-semibold text-[#B9B4D9]">
-                Waiting for the Host or VIP to open minigame voting…
+                Waiting for the Host or VIP to start {modeDef.title} mode…
               </div>
             )}
           </div>
@@ -534,6 +603,18 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
         <main className="w-full max-w-md mx-auto flex-1 flex flex-col justify-between gap-4 pt-4">
           <div>
             <div className="text-center mb-4">
+              <div
+                className="inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider mb-1.5"
+                style={{
+                  backgroundColor: `${modeDef.accent}22`,
+                  color: modeDef.accent,
+                  border: `1px solid ${modeDef.accent}55`,
+                }}
+              >
+                {room.session.mode === 'blitz'
+                  ? `⚡ Blitz • Game ${Math.min(room.session.targetGames ?? 5, room.session.gamesCompleted + 1)}/${room.session.targetGames ?? 5}`
+                  : `♾️ Unlimited • ${room.session.gamesCompleted} Played`}
+              </div>
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-white m-0">
                 VOTE FOR A <span className="text-[#FFC947]">MINIGAME</span>
               </h1>
@@ -542,19 +623,39 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
               </p>
             </div>
 
+            {room.session.gamesCompleted > 0 && (
+              <div className="arcade-panel rounded-2xl p-3 mb-3">
+                <SessionLeaderboardPanel
+                  room={room}
+                  highlightPlayerId={me.id}
+                  compact
+                  showModeTabs={false}
+                  showHistory={false}
+                />
+              </div>
+            )}
+
             <div className="flex flex-col gap-3">
               {MINIGAMES.map((game) => {
                 const isSelected = myVote === game.id;
                 const count = voteSummary.counts[game.id] ?? 0;
+                const alreadyPlayedInBlitz =
+                  room.session.mode === 'blitz' &&
+                  room.session.playedMinigameIds.includes(game.id);
 
                 return (
                   <button
                     key={game.id}
                     id={`player-vote-${game.id}`}
                     type="button"
+                    disabled={alreadyPlayedInBlitz}
                     onClick={() => handleVote(game.id)}
                     aria-pressed={isSelected}
-                    className="w-full text-left rounded-2xl p-3.5 transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 active:scale-[0.98]"
+                    className={`w-full text-left rounded-2xl p-3.5 transition-all duration-150 flex items-center justify-between gap-3 ${
+                      alreadyPlayedInBlitz
+                        ? 'opacity-45 cursor-not-allowed'
+                        : 'cursor-pointer active:scale-[0.98]'
+                    }`}
                     style={{
                       background: isSelected
                         ? `linear-gradient(135deg, ${game.surface} 0%, #2B2452 100%)`
@@ -579,10 +680,16 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
                           <div className="font-display text-lg font-bold text-white leading-tight truncate">
                             {game.title}
                           </div>
-                          {game.status === 'ready' && (
-                            <span className="rounded-full bg-[#2CEAA3]/18 border border-[#2CEAA3]/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#2CEAA3] shrink-0">
-                              Playable
+                          {alreadyPlayedInBlitz ? (
+                            <span className="rounded-full bg-white/15 border border-white/25 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white shrink-0">
+                              ✓ Played
                             </span>
+                          ) : (
+                            game.status === 'ready' && (
+                              <span className="rounded-full bg-[#2CEAA3]/18 border border-[#2CEAA3]/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#2CEAA3] shrink-0">
+                                Playable
+                              </span>
+                            )
                           )}
                         </div>
                         <div className="text-xs text-[#B9B4D9] truncate mt-0.5">
@@ -632,26 +739,87 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
             </div>
 
             {me.isVip && (
-              <button
-                id="vip-launch-winner-btn"
-                type="button"
-                onClick={handleVipLaunchWinner}
-                className="btn-tactile btn-primary-mint w-full rounded-2xl py-4 text-base"
-              >
-                {voteSummary.leaders.length === 1
-                  ? `LAUNCH ${MINIGAME_MAP[voteSummary.leaders[0]].title.toUpperCase()}`
-                  : voteSummary.leaders.length > 1
-                    ? 'BREAK TIE & LAUNCH'
-                    : 'RANDOM PICK & LAUNCH'}
-              </button>
+              <div className="flex flex-col gap-2">
+                <button
+                  id="vip-launch-winner-btn"
+                  type="button"
+                  onClick={handleVipLaunchWinner}
+                  className="btn-tactile btn-primary-mint w-full rounded-2xl py-4 text-base"
+                >
+                  {voteSummary.leaders.length === 1
+                    ? `LAUNCH ${MINIGAME_MAP[voteSummary.leaders[0]].title.toUpperCase()}`
+                    : voteSummary.leaders.length > 1
+                      ? 'BREAK TIE & LAUNCH'
+                      : 'RANDOM PICK & LAUNCH'}
+                </button>
+                {room.session.gamesCompleted > 0 && (
+                  <button
+                    id="vip-end-session-btn"
+                    type="button"
+                    onClick={handleVipEndSession}
+                    className="btn-tactile btn-secondary w-full rounded-xl py-2.5 text-xs text-[#FFC947]"
+                  >
+                    Finish Session &amp; View Podium 🏆
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </main>
       )}
 
-      {/* Phase 3: Active Minigame Shell */}
+      {/* Phase 3: Session Complete Finale */}
+      {room.phase === 'session_over' && (
+        <main className="w-full max-w-md mx-auto flex-1 flex flex-col pt-4">
+          <SessionFinaleView
+            room={room}
+            canControl={me.isVip}
+            highlightPlayerId={me.id}
+            compact
+            onPlayModeAgain={() => handleVipStartSession(room.session.mode)}
+            onReturnToLobby={() => handleVipReturn(false)}
+          />
+        </main>
+      )}
+
+      {/* Phase 4: Active Minigame Shell */}
       {ActivePlayerModule && room.activeMinigameId && (
-        <main className="flex-1 flex flex-col pt-3">
+        <main className="flex-1 flex flex-col pt-3 gap-3">
+          {activeGameFinished && (
+            <div className="w-full max-w-md mx-auto arcade-panel rounded-2xl p-3 border border-[#FFC947]/45 flex flex-col gap-2 animate-pop-in">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-extrabold uppercase tracking-wider text-[#FFC947]">
+                  {formatSessionBadge(room)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowLeaderboardModal(true)}
+                  className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white border-0 cursor-pointer"
+                >
+                  🏆 Standings
+                </button>
+              </div>
+              {me.isVip && (
+                <button
+                  id="vip-advance-session-btn"
+                  type="button"
+                  onClick={handleVipAdvanceSession}
+                  className={`btn-tactile w-full rounded-xl py-3 text-sm ${
+                    room.session.isComplete ? 'btn-primary-gold' : 'btn-primary-mint'
+                  }`}
+                >
+                  {room.session.isComplete
+                    ? 'VIEW FINAL LEADERBOARD 🏆'
+                    : room.session.mode === 'full' && nextFullGameId
+                      ? `NEXT (${room.session.gamesCompleted + 1}/${room.session.targetGames}): ${MINIGAME_MAP[nextFullGameId].title.toUpperCase()} ▶`
+                      : room.session.mode === 'blitz'
+                        ? `NEXT GAME VOTE (${room.session.gamesCompleted + 1}/${room.session.targetGames}) →`
+                        : 'NEXT GAME VOTE →'}
+                </button>
+              )}
+            </div>
+          )}
+
           <ActivePlayerModule
             room={room}
             me={me}
@@ -661,6 +829,40 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
             onVipBackToLobby={() => handleVipReturn(false)}
           />
         </main>
+      )}
+
+      {showLeaderboardModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowLeaderboardModal(false)}
+        >
+          <div
+            className="arcade-panel rounded-3xl p-4 w-full max-w-md max-h-[85dvh] overflow-y-auto animate-pop-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h2 className="font-display text-xl font-bold text-white m-0">
+                🏆 <span className="text-[#FFC947]">LEADERBOARD</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowLeaderboardModal(false)}
+                className="btn-tactile btn-secondary rounded-xl px-3 py-1 text-xs"
+              >
+                Close ✕
+              </button>
+            </div>
+            <SessionLeaderboardPanel
+              room={room}
+              highlightPlayerId={me.id}
+              compact
+              showModeTabs
+              showHistory
+            />
+          </div>
+        </div>
       )}
     </div>
   );

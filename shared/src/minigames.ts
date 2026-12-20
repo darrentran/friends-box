@@ -11,36 +11,6 @@ export interface MinigameDef {
 
 export const MINIGAMES = [
   {
-    id: 'trivia-blitz',
-    title: 'Trivia Blitz',
-    tagline: 'Rapid-fire questions & streak multipliers',
-    minPlayers: 1,
-    maxPlayers: 16,
-    accent: '#FFC947',
-    surface: '#2A2344',
-    status: 'template',
-  },
-  {
-    id: 'sketch-mash',
-    title: 'Sketch Mash',
-    tagline: 'Draw wild prompts & guess the chaos',
-    minPlayers: 1,
-    maxPlayers: 16,
-    accent: '#FF6464',
-    surface: '#3B2034',
-    status: 'template',
-  },
-  {
-    id: 'hot-takes',
-    title: 'Hot Takes',
-    tagline: 'Spicy opinions, blind reveals & live votes',
-    minPlayers: 1,
-    maxPlayers: 16,
-    accent: '#FF7EDB',
-    surface: '#342047',
-    status: 'template',
-  },
-  {
     id: 'word-chain',
     title: 'Word Chain',
     tagline: 'Simultaneous word rush, chaos prompts & math blitz before the fuse blows',
@@ -130,6 +100,126 @@ export const MINIGAMES = [
     surface: '#162C42',
     status: 'ready',
   },
+  {
+    id: 'perceptle',
+    title: 'Perceptle',
+    tagline: '5 visual & timing instincts — Count, Split, Angle, Track & Tempo scored 0–500',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#34D399',
+    surface: '#14332C',
+    status: 'ready',
+  },
+  {
+    id: 'dino-run',
+    title: 'Dino Run',
+    tagline: 'Chrome T-Rex endless runner showdown — dodge cacti & pteros to last the longest',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#A3E635',
+    surface: '#21331A',
+    status: 'ready',
+  },
+  {
+    id: 'captcha-duel',
+    title: 'Captcha Duel',
+    tagline: 'Escalating chaotic captchas — play 1v1 Tournament Bracket or Free-for-All Rush',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#F472B6',
+    surface: '#3A1C34',
+    status: 'ready',
+  },
+  {
+    id: 'pictionary',
+    title: 'Pictionary',
+    tagline: 'Draw secret prompts live on your phone while friends race to guess on TV',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#FB923C',
+    surface: '#3A2419',
+    status: 'ready',
+  },
+  {
+    id: 'blackjack',
+    title: 'Blackjack',
+    tagline: '5 hands vs the Dealer — wager, Hit, Stand or Double Down for the biggest bankroll',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#EF4444',
+    surface: '#3A1A24',
+    status: 'ready',
+  },
+  {
+    id: 'poker',
+    title: "Texas Hold'em",
+    tagline: 'Private hole cards on phones, community board on TV — bluff & stack the table',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#10B981',
+    surface: '#133229',
+    status: 'ready',
+  },
+  {
+    id: 'mines',
+    title: 'Mines',
+    tagline: 'Stake-style 5×5 gem hunt — pick your mines, multiply your wager & cash out for profit',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#22D3EE',
+    surface: '#132D3B',
+    status: 'ready',
+  },
+  {
+    id: 'rocket-crash',
+    title: 'Rocket Crash',
+    tagline: 'DraftKings Rocket clone — ride the rising multiplier & hit Bail before it explodes!',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#F59E0B',
+    surface: '#382515',
+    status: 'ready',
+  },
+  {
+    id: 'song-blitz',
+    title: 'Song Blitz',
+    tagline: 'Heardle-style music rush — hear 0.5s→8s clips & guess the hit track fastest!',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#1DB954',
+    surface: '#123322',
+    status: 'ready',
+  },
+  {
+    id: 'higher-lower',
+    title: 'Higher or Lower',
+    tagline: 'Compare viral search volumes & pop-culture stats — build streaks to win!',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#F97316',
+    surface: '#3A2116',
+    status: 'ready',
+  },
+  {
+    id: 'color-match',
+    title: 'Color Match',
+    tagline: 'Mix RGB/HSL sliders to match the exact target shade — closest match % wins!',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#EC4899',
+    surface: '#3A1931',
+    status: 'ready',
+  },
+  {
+    id: 'gartic-phone',
+    title: 'Gartic Phone',
+    tagline: 'Telephone drawing chaos — Write → Draw → Guess, then vote on the funniest chain!',
+    minPlayers: 1,
+    maxPlayers: 16,
+    accent: '#8B5CF6',
+    surface: '#281E4A',
+    status: 'ready',
+  },
 ] as const satisfies readonly MinigameDef[];
 
 export type MinigameId = (typeof MINIGAMES)[number]['id'];
@@ -159,6 +249,66 @@ export const MINIGAME_MAP: Record<MinigameId, MinigameDef> = Object.fromEntries(
   MINIGAMES.map((m) => [m.id, m])
 ) as Record<MinigameId, MinigameDef>;
 
+export const PLAYABLE_MINIGAMES: readonly MinigameDef[] = MINIGAMES.filter(
+  (m) => m.status === 'ready'
+);
+
+export const PLAYABLE_MINIGAME_IDS: readonly MinigameId[] = PLAYABLE_MINIGAMES.map(
+  (m) => m.id as MinigameId
+);
+
 export function isValidMinigameId(id: string): id is MinigameId {
   return id in MINIGAME_MAP;
+}
+
+export type GameMode = 'blitz' | 'full' | 'unlimited';
+
+export interface GameModeDef {
+  id: GameMode;
+  title: string;
+  subtitle: string;
+  description: string;
+  accent: string;
+  surface: string;
+  targetGames: number | null;
+}
+
+export const BLITZ_GAME_COUNT = 5;
+
+export const GAME_MODES: readonly GameModeDef[] = [
+  {
+    id: 'blitz',
+    title: 'Blitz',
+    subtitle: `${BLITZ_GAME_COUNT} Games`,
+    description: `Players vote & choose ${BLITZ_GAME_COUNT} minigames before the final podium.`,
+    accent: '#FFC947',
+    surface: '#352A1B',
+    targetGames: BLITZ_GAME_COUNT,
+  },
+  {
+    id: 'full',
+    title: 'Full',
+    subtitle: `All ${PLAYABLE_MINIGAMES.length} Games`,
+    description: `Play through all ${PLAYABLE_MINIGAMES.length} playable minigames in a grand tour.`,
+    accent: '#2CEAA3',
+    surface: '#15342E',
+    targetGames: PLAYABLE_MINIGAMES.length,
+  },
+  {
+    id: 'unlimited',
+    title: 'Unlimited',
+    subtitle: 'Endless',
+    description: 'Play unlimited minigames non-stop with a live leaderboard.',
+    accent: '#4EA8FF',
+    surface: '#1D2C4A',
+    targetGames: null,
+  },
+] as const;
+
+export const GAME_MODE_MAP: Record<GameMode, GameModeDef> = Object.fromEntries(
+  GAME_MODES.map((m) => [m.id, m])
+) as Record<GameMode, GameModeDef>;
+
+export function isValidGameMode(mode: string): mode is GameMode {
+  return mode in GAME_MODE_MAP;
 }

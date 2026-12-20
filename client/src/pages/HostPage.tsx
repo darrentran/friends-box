@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  GAME_MODE_MAP,
   MINIGAMES,
   MINIGAME_MAP,
+  type GameMode,
   type MinigameId,
   type Player,
   type RoomState,
@@ -16,6 +18,15 @@ import { Logo } from '../components/Logo';
 import { QrCard } from '../components/QrCard';
 import { AvatarArt } from '../components/AvatarArt';
 import { MinigameIcon } from '../components/MinigameIcon';
+import {
+  GameModeSelector,
+  SessionFinaleView,
+  SessionLeaderboardPanel,
+  formatSessionBadge,
+  getModeEmoji,
+  getNextFullTourGame,
+  isActiveMinigameOver,
+} from '../components/SessionLeaderboard';
 import { MINIGAME_MODULES } from '../minigames/registry';
 
 interface HostPageProps {
@@ -28,6 +39,7 @@ export function HostPage({ onNavigate }: HostPageProps) {
   const [connected, setConnected] = useState<boolean>(true);
   const [lanIp, setLanIp] = useState<string | null>(null);
   const [creating, setCreating] = useState<boolean>(true);
+  const [showLeaderboardModal, setShowLeaderboardModal] = useState<boolean>(false);
 
   useEffect(() => {
     fetch('/api/network-info')
@@ -156,8 +168,26 @@ export function HostPage({ onNavigate }: HostPageProps) {
     });
   }
 
-  function handleOpenVoting() {
-    getSocket().emit('host:open_voting', (res) => {
+  function handleSelectGameMode(mode: GameMode) {
+    getSocket().emit('host:set_game_mode', { mode }, (res) => {
+      if (res && !res.ok) setStatusError(res.error);
+    });
+  }
+
+  function handleStartSession(mode?: GameMode) {
+    getSocket().emit('host:start_session', { mode }, (res) => {
+      if (res && !res.ok) setStatusError(res.error);
+    });
+  }
+
+  function handleAdvanceSession() {
+    getSocket().emit('host:advance_session', (res) => {
+      if (res && !res.ok) setStatusError(res.error);
+    });
+  }
+
+  function handleEndSession() {
+    getSocket().emit('host:end_session', (res) => {
       if (res && !res.ok) setStatusError(res.error);
     });
   }
@@ -212,6 +242,19 @@ export function HostPage({ onNavigate }: HostPageProps) {
       ? MINIGAME_MODULES[room.activeMinigameId].HostView
       : null;
 
+  const modeDef = GAME_MODE_MAP[room.session.mode];
+  const activeGameFinished = isActiveMinigameOver(room);
+  const nextFullGameId = getNextFullTourGame(room);
+  const latestHistory =
+    room.session.history.length > 0
+      ? room.session.history[room.session.history.length - 1]
+      : null;
+  const hasAnyLeaderboardData =
+    room.session.gamesCompleted > 0 ||
+    room.modeLeaderboards.blitz.length > 0 ||
+    room.modeLeaderboards.full.length > 0 ||
+    room.modeLeaderboards.unlimited.length > 0;
+
   return (
     <div className="arcade-backdrop min-h-[100dvh] flex flex-col">
       {/* Top Bar */}
@@ -228,10 +271,33 @@ export function HostPage({ onNavigate }: HostPageProps) {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {room.phase !== 'lobby' && (
-            <div className="rounded-full bg-[#242044] border border-white/15 px-4 py-1.5 font-display text-sm font-bold tracking-wider">
-              <span className="text-[#9A93C2] mr-1.5">ROOM</span>
-              <span className="text-[#FFC947]">{room.code}</span>
-            </div>
+            <>
+              <div
+                id="host-session-mode-pill"
+                className="rounded-full bg-[#242044] border px-3.5 py-1.5 font-display text-xs sm:text-sm font-bold tracking-wider"
+                style={{
+                  borderColor: `${modeDef.accent}66`,
+                  color: modeDef.accent,
+                }}
+              >
+                {formatSessionBadge(room)}
+              </div>
+              <div className="rounded-full bg-[#242044] border border-white/15 px-4 py-1.5 font-display text-sm font-bold tracking-wider">
+                <span className="text-[#9A93C2] mr-1.5">ROOM</span>
+                <span className="text-[#FFC947]">{room.code}</span>
+              </div>
+            </>
+          )}
+
+          {hasAnyLeaderboardData && room.phase !== 'session_over' && (
+            <button
+              id="host-leaderboard-btn"
+              type="button"
+              onClick={() => setShowLeaderboardModal(true)}
+              className="btn-tactile btn-secondary rounded-full px-3.5 py-1.5 text-xs font-extrabold text-[#FFC947]"
+            >
+              🏆 Leaderboard
+            </button>
           )}
 
           <div
@@ -359,22 +425,35 @@ export function HostPage({ onNavigate }: HostPageProps) {
                 ))}
               </div>
 
+              {/* Game Mode Selector */}
+              <div className="mt-6 pt-5 border-t border-white/10">
+                <GameModeSelector
+                  selectedMode={room.session.mode}
+                  canSelect
+                  onSelect={handleSelectGameMode}
+                />
+              </div>
+
               {/* Bottom Lobby CTA */}
-              <div className="mt-6 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+              <div className="mt-5 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs sm:text-sm text-[#A59FCE] m-0">
                   {room.players.length === 0
-                    ? 'Join on at least 1 phone (or open "Test in New Tab") to start voting.'
-                    : 'Ready whenever you are — players can still join anytime!'}
+                    ? 'Join on at least 1 phone (or open "Test in New Tab") to start.'
+                    : `${getModeEmoji(modeDef.id)} ${modeDef.title}: ${modeDef.description}`}
                 </p>
 
                 <button
                   id="host-open-voting-btn"
                   type="button"
-                  onClick={handleOpenVoting}
+                  onClick={() => handleStartSession()}
                   disabled={room.players.length === 0}
                   className="btn-tactile btn-primary-gold rounded-2xl px-7 py-3.5 text-base sm:text-lg"
                 >
-                  CHOOSE A MINIGAME →
+                  {room.session.mode === 'full'
+                    ? `START FULL TOUR (${modeDef.targetGames} GAMES) ▶`
+                    : room.session.mode === 'blitz'
+                      ? `START BLITZ (${modeDef.targetGames} GAMES) →`
+                      : 'START UNLIMITED →'}
                 </button>
               </div>
             </section>
@@ -384,6 +463,20 @@ export function HostPage({ onNavigate }: HostPageProps) {
         {room.phase === 'voting' && (
           <section className="w-full max-w-5xl mx-auto flex flex-col gap-5 animate-pop-in">
             <div className="text-center">
+              <div
+                className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider mb-2"
+                style={{
+                  backgroundColor: `${modeDef.accent}22`,
+                  color: modeDef.accent,
+                  border: `1px solid ${modeDef.accent}55`,
+                }}
+              >
+                {room.session.mode === 'blitz'
+                  ? `⚡ Blitz Mode • Pick Game ${Math.min(room.session.targetGames ?? 5, room.session.gamesCompleted + 1)} of ${room.session.targetGames ?? 5}`
+                  : room.session.mode === 'full'
+                    ? `🏆 Full Tour • Game ${room.session.gamesCompleted + 1} of ${room.session.targetGames}`
+                    : `♾️ Unlimited Mode • ${room.session.gamesCompleted} Played`}
+              </div>
               <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-wide text-white m-0">
                 VOTE FOR A <span className="text-[#FFC947]">MINIGAME</span>
               </h1>
@@ -395,12 +488,26 @@ export function HostPage({ onNavigate }: HostPageProps) {
               </p>
             </div>
 
+            {room.session.gamesCompleted > 0 && (
+              <div className="arcade-panel rounded-2xl p-4">
+                <SessionLeaderboardPanel
+                  room={room}
+                  compact
+                  showModeTabs={false}
+                  showHistory={false}
+                />
+              </div>
+            )}
+
             {/* Minigame Voting Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
               {MINIGAMES.map((game) => {
                 const voters = voteStats.byGame[game.id] ?? [];
                 const isLeader = voteStats.leaders.includes(game.id);
                 const isTiedLeader = isLeader && voteStats.leaders.length > 1;
+                const alreadyPlayedInBlitz =
+                  room.session.mode === 'blitz' &&
+                  room.session.playedMinigameIds.includes(game.id);
                 const pct =
                   room.players.length > 0
                     ? Math.round((voters.length / room.players.length) * 100)
@@ -413,7 +520,9 @@ export function HostPage({ onNavigate }: HostPageProps) {
                     type="button"
                     onClick={() => handleLaunchGame(game.id)}
                     title={`Click to launch ${game.title} directly`}
-                    className="group relative text-left rounded-3xl p-5 sm:p-6 transition-all duration-200 cursor-pointer flex flex-col justify-between min-h-[178px]"
+                    className={`group relative text-left rounded-3xl p-5 sm:p-6 transition-all duration-200 cursor-pointer flex flex-col justify-between min-h-[178px] ${
+                      alreadyPlayedInBlitz ? 'opacity-55' : ''
+                    }`}
                     style={{
                       background: `linear-gradient(155deg, ${game.surface} 0%, #1C1838 100%)`,
                       border: isLeader
@@ -424,6 +533,11 @@ export function HostPage({ onNavigate }: HostPageProps) {
                         : '0 12px 24px rgba(0,0,0,0.32)',
                     }}
                   >
+                    {alreadyPlayedInBlitz && (
+                      <span className="absolute top-3 right-3 rounded-full bg-white/15 border border-white/25 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                        ✓ Played
+                      </span>
+                    )}
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-4">
                         <div
@@ -545,6 +659,16 @@ export function HostPage({ onNavigate }: HostPageProps) {
                 >
                   Clear Votes
                 </button>
+                {room.session.gamesCompleted > 0 && (
+                  <button
+                    id="host-end-session-btn"
+                    type="button"
+                    onClick={handleEndSession}
+                    className="btn-tactile btn-secondary rounded-xl px-4 py-2.5 text-sm text-[#FFC947]"
+                  >
+                    Finish &amp; Podium 🏆
+                  </button>
+                )}
               </div>
 
               <button
@@ -559,15 +683,104 @@ export function HostPage({ onNavigate }: HostPageProps) {
           </section>
         )}
 
-        {ActiveHostModule && room.activeMinigameId && (
-          <ActiveHostModule
+        {room.phase === 'session_over' && (
+          <SessionFinaleView
             room={room}
-            minigameId={room.activeMinigameId}
-            onBackToVoting={() => handleReturnToLobby(true)}
-            onBackToLobby={() => handleReturnToLobby(false)}
+            canControl
+            onPlayModeAgain={() => handleStartSession(room.session.mode)}
+            onReturnToLobby={() => handleReturnToLobby(false)}
           />
         )}
+
+        {ActiveHostModule && room.activeMinigameId && (
+          <div className="w-full flex flex-col gap-4">
+            {activeGameFinished && (
+              <div
+                id="host-session-advance-banner"
+                className="w-full max-w-5xl mx-auto arcade-panel rounded-2xl p-4 border-2 flex flex-wrap items-center justify-between gap-3 animate-pop-in"
+                style={{ borderColor: `${modeDef.accent}88` }}
+              >
+                <div className="flex flex-col gap-0.5">
+                  <span
+                    className="text-xs font-extrabold uppercase tracking-wider"
+                    style={{ color: modeDef.accent }}
+                  >
+                    {room.session.isComplete
+                      ? `${getModeEmoji(modeDef.id)} ${modeDef.title} Complete (${room.session.gamesCompleted}/${room.session.targetGames})`
+                      : formatSessionBadge(room)}
+                  </span>
+                  <div className="text-sm sm:text-base font-bold text-white">
+                    {latestHistory && latestHistory.winnerNames.length > 0
+                      ? `🏆 +100 pts to ${latestHistory.winnerNames.join(' & ')}!`
+                      : 'Scores updated on the leaderboard!'}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowLeaderboardModal(true)}
+                    className="btn-tactile btn-secondary rounded-xl px-4 py-2.5 text-sm text-[#FFC947]"
+                  >
+                    🏆 Standings
+                  </button>
+                  <button
+                    id="host-advance-session-btn"
+                    type="button"
+                    onClick={handleAdvanceSession}
+                    className={`btn-tactile rounded-xl px-5 py-2.5 text-sm sm:text-base ${
+                      room.session.isComplete ? 'btn-primary-gold' : 'btn-primary-mint'
+                    }`}
+                  >
+                    {room.session.isComplete
+                      ? 'VIEW FINAL LEADERBOARD 🏆'
+                      : room.session.mode === 'full' && nextFullGameId
+                        ? `NEXT GAME (${room.session.gamesCompleted + 1}/${room.session.targetGames}): ${MINIGAME_MAP[nextFullGameId].title.toUpperCase()} ▶`
+                        : room.session.mode === 'blitz'
+                          ? `NEXT GAME VOTE (${room.session.gamesCompleted + 1}/${room.session.targetGames}) →`
+                          : 'NEXT GAME VOTE →'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <ActiveHostModule
+              room={room}
+              minigameId={room.activeMinigameId}
+              onBackToVoting={() => handleReturnToLobby(true)}
+              onBackToLobby={() => handleReturnToLobby(false)}
+            />
+          </div>
+        )}
       </main>
+
+      {showLeaderboardModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowLeaderboardModal(false)}
+        >
+          <div
+            className="arcade-panel rounded-3xl p-5 sm:p-6 w-full max-w-2xl max-h-[85dvh] overflow-y-auto animate-pop-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-white m-0">
+                🏆 <span className="text-[#FFC947]">LEADERBOARD</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowLeaderboardModal(false)}
+                className="btn-tactile btn-secondary rounded-xl px-3.5 py-1.5 text-xs"
+              >
+                Close ✕
+              </button>
+            </div>
+            <SessionLeaderboardPanel room={room} showModeTabs showHistory />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

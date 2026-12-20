@@ -94,6 +94,9 @@ function broadcastState(code: string): void {
   const state = rooms.getRoomState(code);
   if (state) {
     io.to(code).emit('room:state', state);
+    for (const { socketId, payload } of rooms.getPrivateStateDeliveries(code)) {
+      io.to(socketId).emit('minigame:private', payload);
+    }
   }
 }
 
@@ -128,6 +131,66 @@ io.on('connection', (socket) => {
       return;
     }
     const result = rooms.openVoting(binding.code);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('host:set_game_mode', ({ mode }, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'host') {
+      ack?.({ ok: false, error: 'Only the host can change the game mode.' });
+      return;
+    }
+    const result = rooms.setGameMode(binding.code, mode);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('host:start_session', (payload, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'host') {
+      ack?.({ ok: false, error: 'Only the host can start a session.' });
+      return;
+    }
+    const result = rooms.startSession(binding.code, payload?.mode);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('host:advance_session', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'host') {
+      ack?.({ ok: false, error: 'Only the host can advance the session.' });
+      return;
+    }
+    const result = rooms.advanceSession(binding.code);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('host:end_session', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'host') {
+      ack?.({ ok: false, error: 'Only the host can end the session.' });
+      return;
+    }
+    const result = rooms.endSession(binding.code);
     if (!result.ok) {
       ack?.({ ok: false, error: result.error });
       return;
@@ -242,6 +305,82 @@ io.on('connection', (socket) => {
       return;
     }
     const result = rooms.openVoting(binding.code);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('player:vip_set_game_mode', ({ mode }, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Not in a lobby.' });
+      return;
+    }
+    if (!rooms.isVip(binding.code, binding.playerId)) {
+      ack?.({ ok: false, error: 'Only the VIP player or host can change the game mode.' });
+      return;
+    }
+    const result = rooms.setGameMode(binding.code, mode);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('player:vip_start_session', (payload, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Not in a lobby.' });
+      return;
+    }
+    if (!rooms.isVip(binding.code, binding.playerId)) {
+      ack?.({ ok: false, error: 'Only the VIP player or host can start a session.' });
+      return;
+    }
+    const result = rooms.startSession(binding.code, payload?.mode);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('player:vip_advance_session', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Not in a lobby.' });
+      return;
+    }
+    if (!rooms.isVip(binding.code, binding.playerId)) {
+      ack?.({ ok: false, error: 'Only the VIP player or host can advance the session.' });
+      return;
+    }
+    const result = rooms.advanceSession(binding.code);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('player:vip_end_session', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Not in a lobby.' });
+      return;
+    }
+    if (!rooms.isVip(binding.code, binding.playerId)) {
+      ack?.({ ok: false, error: 'Only the VIP player or host can end the session.' });
+      return;
+    }
+    const result = rooms.endSession(binding.code);
     if (!result.ok) {
       ack?.({ ok: false, error: result.error });
       return;
@@ -467,6 +606,48 @@ io.on('connection', (socket) => {
       return;
     }
     const result = rooms.restartEdmontonTap(binding.code);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('minigame:action', ({ action, data }, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding) {
+      ack?.({ ok: false, error: 'Not connected to a room.' });
+      return;
+    }
+    const isHostOrVip =
+      binding.role === 'host' ||
+      (binding.role === 'player' &&
+        Boolean(binding.playerId) &&
+        rooms.isVip(binding.code, binding.playerId!));
+    const playerId = binding.role === 'player' ? binding.playerId ?? null : null;
+    const res = rooms.handleMinigameAction(binding.code, playerId, isHostOrVip, action, data);
+    if (!res.ok) {
+      ack?.({ ok: false, error: res.error });
+      return;
+    }
+    ack?.({ ok: true, data: res.data ?? {} });
+  });
+
+  socket.on('minigame:play_again', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding) {
+      ack?.({ ok: false, error: 'Not connected to a room.' });
+      return;
+    }
+    if (
+      binding.role === 'player' &&
+      (!binding.playerId || !rooms.isVip(binding.code, binding.playerId))
+    ) {
+      ack?.({ ok: false, error: 'Only the host or VIP can restart the game.' });
+      return;
+    }
+    const result = rooms.restartCustomMinigame(binding.code);
     if (!result.ok) {
       ack?.({ ok: false, error: result.error });
       return;

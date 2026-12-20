@@ -10,107 +10,6 @@ interface MinigameIconProps {
  */
 export function MinigameIcon({ id, size = 48 }: MinigameIconProps) {
   switch (id) {
-    case 'trivia-blitz':
-      return (
-        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
-          {/* Comic speed sparks */}
-          <path d="M12 19L19 23M10 34L17 34M49 17L55 12M47 45L54 49" stroke="#FFE066" strokeWidth="3.2" strokeLinecap="round" />
-          <path d="M51 28L53 31L56 32L53 33L51 36L49 33L46 32L49 31Z" fill="#FFF4B8" />
-          <circle cx="15" cy="46" r="2.6" fill="#FFC947" />
-          {/* 3D shadow bolt */}
-          <path
-            d="M38 9L18 35H32L27 57L50 28H36L38 9Z"
-            fill="#E07B00"
-            stroke="#1A1533"
-            strokeWidth="3.4"
-            strokeLinejoin="round"
-          />
-          {/* Bright main bolt */}
-          <path
-            d="M36 7L16 33H30L25 55L47 26H34L36 7Z"
-            fill="#FFD447"
-            stroke="#1A1533"
-            strokeWidth="3.4"
-            strokeLinejoin="round"
-          />
-          {/* Glossy highlight */}
-          <path d="M32 14L22 29H29" stroke="#FFF8D1" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-
-    case 'sketch-mash':
-      return (
-        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
-          {/* Playful paint splatters behind brush */}
-          <circle cx="17" cy="20" r="4.5" fill="#FF8CA8" opacity="0.85" />
-          <circle cx="11" cy="28" r="2.5" fill="#FFE066" />
-          <circle cx="48" cy="48" r="5" fill="#4EA8FF" opacity="0.85" />
-          <circle cx="54" cy="40" r="2.4" fill="#2CEAA3" />
-          <path d="M11 49C16 42 22 44 25 49C28 54 19 58 13 55C10 53 9 51 11 49Z" fill="#FFC947" stroke="#1A1533" strokeWidth="2.8" />
-          {/* Paintbrush handle */}
-          <path
-            d="M52 10C55 13 55 17 51 21L33 39L25 31L43 13C47 9 50 8 52 10Z"
-            fill="#FF7A45"
-            stroke="#1A1533"
-            strokeWidth="3.2"
-            strokeLinejoin="round"
-          />
-          <path d="M47 14L33 28" stroke="#FFB68F" strokeWidth="2.5" strokeLinecap="round" />
-          {/* Metal ferrule */}
-          <path
-            d="M25 31L33 39L28 44L20 36L25 31Z"
-            fill="#DCE7F5"
-            stroke="#1A1533"
-            strokeWidth="3.2"
-            strokeLinejoin="round"
-          />
-          {/* Paint-dipped bristles */}
-          <path
-            d="M20 36L28 44C26 49 20 53 12 52C14 45 15 39 20 36Z"
-            fill="#4B2F2A"
-            stroke="#1A1533"
-            strokeWidth="3.2"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M17 44C19 46 21 48 20 50C17 52 14 52 12 52C13 48 14 45 17 44Z"
-            fill="#FF5C8A"
-          />
-        </svg>
-      );
-
-    case 'hot-takes':
-      return (
-        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
-          {/* Speech bubble body */}
-          <path
-            d="M32 10C18 10 8 20 8 32C8 38.5 11.2 44.3 16.5 48.2L13 57L24.5 52.8C26.9 53.6 29.4 54 32 54C46 54 56 44 56 32C56 20 46 10 32 10Z"
-            fill="#C77DFF"
-            stroke="#1A1533"
-            strokeWidth="3.4"
-            strokeLinejoin="round"
-          />
-          {/* Inner dark contrast glow */}
-          <ellipse cx="32" cy="33" rx="17" ry="15" fill="#9D4EDD" opacity="0.55" />
-          {/* Outer spicy flame */}
-          <path
-            d="M34 15C34 22 25 24 23 32C21.5 38 26 45 33 45C40 45 45 39 44 31C43.2 25 39 21 37.5 18.5C37 22 35 24 33 24C34.8 20.5 35.5 17.5 34 15Z"
-            fill="#FF5733"
-            stroke="#1A1533"
-            strokeWidth="3"
-            strokeLinejoin="round"
-          />
-          {/* Inner golden flame */}
-          <path
-            d="M33 26C31 30 28 32 28 36.5C28 40 30.5 42.5 33.5 42.5C36.8 42.5 39 39.8 39 36.2C39 33 36.5 30 35 28.5C34.6 30.5 33.6 31.4 32.8 31.4C33.4 29.5 33.5 27.6 33 26Z"
-            fill="#FFD447"
-          />
-          {/* Flying ember dots */}
-          <circle cx="21" cy="21" r="2.2" fill="#FFE066" />
-          <circle cx="46" cy="20" r="2" fill="#FF8A3D" />
-        </svg>
-      );
-
     case 'word-chain':
       return (
         <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
@@ -322,6 +221,138 @@ export function MinigameIcon({ id, size = 48 }: MinigameIconProps) {
             strokeLinejoin="round"
           />
           <circle cx="32" cy="19.5" r="5" fill="#FFFFFF" stroke="#1A1533" strokeWidth="2.4" />
+        </svg>
+      );
+
+    case 'perceptle':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <path
+            d="M6 32C12 18 22 13 32 13C42 13 52 18 58 32C52 46 42 51 32 51C22 51 12 46 6 32Z"
+            fill="#34D399"
+            stroke="#1A1533"
+            strokeWidth="3.2"
+          />
+          <circle cx="32" cy="32" r="12" fill="#FFFFFF" stroke="#1A1533" strokeWidth="3" />
+          <circle cx="32" cy="32" r="6" fill="#1A1533" />
+          <circle cx="35" cy="29" r="2.2" fill="#FFC947" />
+        </svg>
+      );
+
+    case 'dino-run':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="26" y="10" width="24" height="16" rx="4" fill="#A3E635" stroke="#1A1533" strokeWidth="3" />
+          <rect x="40" y="14" width="4" height="4" rx="1" fill="#1A1533" />
+          <path d="M22 26H38V44H22V36H12V28H22V26Z" fill="#A3E635" stroke="#1A1533" strokeWidth="3" strokeLinejoin="round" />
+          <rect x="22" y="44" width="6" height="10" rx="2" fill="#84CC16" stroke="#1A1533" strokeWidth="2.8" />
+          <rect x="32" y="44" width="6" height="10" rx="2" fill="#84CC16" stroke="#1A1533" strokeWidth="2.8" />
+          <rect x="50" y="34" width="6" height="20" rx="2" fill="#22C55E" stroke="#1A1533" strokeWidth="2.6" />
+        </svg>
+      );
+
+    case 'captcha-duel':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="7" y="14" width="50" height="36" rx="10" fill="#F472B6" stroke="#1A1533" strokeWidth="3.2" />
+          <rect x="11" y="18" width="42" height="28" rx="6" fill="#1A1533" />
+          <path d="M13 38L51 24" stroke="#FFC947" strokeWidth="2.4" strokeDasharray="4 3" />
+          <text x="32" y="38" textAnchor="middle" fill="#FFFFFF" fontSize="14" fontWeight="900" fontFamily="Rubik, sans-serif" transform="rotate(-7 32 32)">7K9X</text>
+        </svg>
+      );
+
+    case 'pictionary':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="8" y="12" width="40" height="40" rx="8" fill="#FFF7ED" stroke="#1A1533" strokeWidth="3.2" />
+          <path d="M15 39C20 26 26 24 30 33C33 40 39 24 42 22" stroke="#FB923C" strokeWidth="4" strokeLinecap="round" />
+          <path d="M40 44L55 17L49 13L34 40L33 48L40 44Z" fill="#FFC947" stroke="#1A1533" strokeWidth="3" strokeLinejoin="round" />
+        </svg>
+      );
+
+    case 'blackjack':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <g transform="rotate(-10 24 34)">
+            <rect x="10" y="12" width="28" height="40" rx="6" fill="#FFFFFF" stroke="#1A1533" strokeWidth="3" />
+            <text x="24" y="36" textAnchor="middle" fill="#1A1533" fontSize="16" fontWeight="900" fontFamily="Rubik, sans-serif">A♠</text>
+          </g>
+          <g transform="rotate(10 40 34)">
+            <rect x="26" y="12" width="28" height="40" rx="6" fill="#FFF1F2" stroke="#1A1533" strokeWidth="3" />
+            <text x="40" y="36" textAnchor="middle" fill="#EF4444" fontSize="15" fontWeight="900" fontFamily="Rubik, sans-serif">21</text>
+          </g>
+        </svg>
+      );
+
+    case 'poker':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="32" cy="32" r="24" fill="#10B981" stroke="#1A1533" strokeWidth="3.4" />
+          <circle cx="32" cy="32" r="17" fill="#064E3B" stroke="#FFFFFF" strokeWidth="2.8" strokeDasharray="6 5" />
+          <text x="32" y="38" textAnchor="middle" fill="#FFC947" fontSize="20" fontWeight="900" fontFamily="Rubik, sans-serif">♠</text>
+        </svg>
+      );
+
+    case 'mines':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="8" y="8" width="22" height="22" rx="6" fill="#22D3EE" stroke="#1A1533" strokeWidth="3" />
+          <path d="M19 13L25 19L19 25L13 19L19 13Z" fill="#FFFFFF" />
+          <rect x="34" y="8" width="22" height="22" rx="6" fill="#242044" stroke="#1A1533" strokeWidth="3" />
+          <rect x="8" y="34" width="22" height="22" rx="6" fill="#242044" stroke="#1A1533" strokeWidth="3" />
+          <rect x="34" y="34" width="22" height="22" rx="6" fill="#FF5C8A" stroke="#1A1533" strokeWidth="3" />
+          <circle cx="45" cy="45" r="6" fill="#1A1533" />
+          <circle cx="48" cy="41" r="2" fill="#FFC947" />
+        </svg>
+      );
+
+    case 'rocket-crash':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <path d="M46 10C35 12 25 22 21 34L30 43C42 39 52 29 54 18L46 10Z" fill="#F59E0B" stroke="#1A1533" strokeWidth="3.2" strokeLinejoin="round" />
+          <circle cx="39" cy="25" r="5" fill="#E0F2FE" stroke="#1A1533" strokeWidth="2.4" />
+          <path d="M21 34L12 36L18 42M30 43L28 52L22 46" stroke="#1A1533" strokeWidth="3" strokeLinejoin="round" />
+          <path d="M18 42L10 54L22 46Z" fill="#EF4444" stroke="#1A1533" strokeWidth="2.6" strokeLinejoin="round" />
+        </svg>
+      );
+
+    case 'song-blitz':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="32" cy="32" r="24" fill="#1DB954" stroke="#1A1533" strokeWidth="3.4" />
+          <path d="M26 42V22L44 18V38" stroke="#1A1533" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="22" cy="43" r="5" fill="#FFFFFF" stroke="#1A1533" strokeWidth="2.8" />
+          <circle cx="40" cy="39" r="5" fill="#FFFFFF" stroke="#1A1533" strokeWidth="2.8" />
+        </svg>
+      );
+
+    case 'higher-lower':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <path d="M22 10L36 28H8L22 10Z" fill="#2CEAA3" stroke="#1A1533" strokeWidth="3.2" strokeLinejoin="round" />
+          <rect x="17" y="26" width="10" height="14" rx="2" fill="#2CEAA3" stroke="#1A1533" strokeWidth="3" />
+          <path d="M42 54L56 36H28L42 54Z" fill="#F97316" stroke="#1A1533" strokeWidth="3.2" strokeLinejoin="round" />
+          <rect x="37" y="24" width="10" height="14" rx="2" fill="#F97316" stroke="#1A1533" strokeWidth="3" />
+        </svg>
+      );
+
+    case 'color-match':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="24" cy="24" r="14" fill="#EF4444" stroke="#1A1533" strokeWidth="3" opacity="0.9" />
+          <circle cx="40" cy="24" r="14" fill="#3B82F6" stroke="#1A1533" strokeWidth="3" opacity="0.9" />
+          <circle cx="32" cy="40" r="14" fill="#22C55E" stroke="#1A1533" strokeWidth="3" opacity="0.9" />
+          <circle cx="32" cy="30" r="6" fill="#FFFFFF" stroke="#1A1533" strokeWidth="2.4" />
+        </svg>
+      );
+
+    case 'gartic-phone':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="8" y="10" width="32" height="24" rx="8" fill="#8B5CF6" stroke="#1A1533" strokeWidth="3.2" />
+          <path d="M16 19H32M16 25H26" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
+          <rect x="24" y="30" width="32" height="24" rx="8" fill="#FFC947" stroke="#1A1533" strokeWidth="3.2" />
+          <path d="M31 46C35 37 40 37 43 43C45 47 49 38 51 37" stroke="#1A1533" strokeWidth="3.2" strokeLinecap="round" />
         </svg>
       );
   }

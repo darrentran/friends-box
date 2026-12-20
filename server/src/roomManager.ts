@@ -1,18 +1,38 @@
 import crypto from 'node:crypto';
 import {
   AVATARS,
+  GAME_MODE_MAP,
   MAX_PLAYERS,
   MINIGAMES,
+  PLAYABLE_MINIGAME_IDS,
   ROOM_CODE_LENGTH,
   isBenchmarkMinigame,
   isValidAvatarId,
+  isValidGameMode,
   isValidMinigameId,
   type AvatarId,
   type BenchmarkKind,
+  type BlackjackState,
+  type CaptchaDuelState,
+  type ColorMatchState,
+  type CompletedMinigameRecord,
+  type DinoRunState,
+  type GameMode,
+  type GarticPhoneState,
+  type HigherLowerState,
+  type MinesState,
   type MinigameId,
+  type MinigamePrivateState,
+  type PerceptleState,
+  type PictionaryState,
   type Player,
   type PokePriceGuessAck,
+  type PokerState,
+  type RocketCrashState,
   type RoomState,
+  type SessionLeaderboardEntry,
+  type SessionState,
+  type SongBlitzState,
   type VoteOutcome,
   type WordChainSubmitAck,
 } from '@friends-box/shared';
@@ -21,6 +41,19 @@ import { BenchmarkGame } from './benchmarkEngine.js';
 import { PokePriceGame } from './pokePriceEngine.js';
 import { EdmontonMapTapGame } from './edmontonMapTapEngine.js';
 import { TcgCsvCatalogService } from './tcgcsvService.js';
+import type { ManagedMinigameEngine } from './minigameEngine.js';
+import { PerceptleGame } from './perceptleEngine.js';
+import { DinoRunGame } from './dinoRunEngine.js';
+import { CaptchaDuelGame } from './captchaDuelEngine.js';
+import { PictionaryGame } from './pictionaryEngine.js';
+import { BlackjackGame } from './blackjackEngine.js';
+import { PokerGame } from './pokerEngine.js';
+import { MinesGame } from './minesEngine.js';
+import { RocketCrashGame } from './rocketCrashEngine.js';
+import { SongBlitzGame } from './songBlitzEngine.js';
+import { HigherLowerGame } from './higherLowerEngine.js';
+import { ColorMatchGame } from './colorMatchEngine.js';
+import { GarticPhoneGame } from './garticPhoneEngine.js';
 
 /** Unambiguous alphabet for readability across a living room (no I or O). */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -46,6 +79,48 @@ interface InternalPlayer extends Player {
   socketId: string | null;
 }
 
+interface InternalLeaderboardEntry {
+  playerId: string;
+  name: string;
+  avatarId: AvatarId;
+  wins: number;
+  points: number;
+  secondPlaces: number;
+  thirdPlaces: number;
+  gamesPlayed: number;
+  wonMinigames: MinigameId[];
+}
+
+interface InternalSession {
+  mode: GameMode;
+  targetGames: number | null;
+  gamesCompleted: number;
+  currentGameRecorded: boolean;
+  playedMinigameIds: MinigameId[];
+  queue: MinigameId[];
+  standings: Map<string, InternalLeaderboardEntry>;
+  history: CompletedMinigameRecord[];
+  startedAt: number | null;
+}
+
+interface ExtractedGameOutcome {
+  minigameId: MinigameId;
+  winnerIds: string[];
+  placements: Array<{
+    playerId: string;
+    name: string;
+    avatarId: AvatarId;
+    rank: number;
+  }>;
+  winningDetail: string | null;
+}
+
+const SESSION_POINTS_BY_RANK: Record<number, number> = {
+  1: 100,
+  2: 50,
+  3: 25,
+};
+
 interface InternalRoom {
   code: string;
   hostToken: string;
@@ -61,6 +136,9 @@ interface InternalRoom {
   benchmarkGame: BenchmarkGame | null;
   pokePriceGame: PokePriceGame | null;
   edmontonTapGame: EdmontonMapTapGame | null;
+  customGame: ManagedMinigameEngine | null;
+  session: InternalSession;
+  modeLeaderboards: Record<GameMode, Map<string, InternalLeaderboardEntry>>;
   createdAt: number;
   lastActivityAt: number;
 }
@@ -111,6 +189,298 @@ export class RoomManager {
       room.edmontonTapGame.dispose();
       room.edmontonTapGame = null;
     }
+    if (room.customGame) {
+      room.customGame.dispose();
+      room.customGame = null;
+    }
+  }
+
+  private shufflePlayableIds(): MinigameId[] {
+    const copy = [...PLAYABLE_MINIGAME_IDS];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(this.rng() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  private createFreshSession(mode: GameMode, startedAt: number | null): InternalSession {
+    const def = GAME_MODE_MAP[mode];
+    return {
+      mode,
+      targetGames: def.targetGames,
+      gamesCompleted: 0,
+      currentGameRecorded: false,
+      playedMinigameIds: [],
+      queue: mode === 'full' ? this.shufflePlayableIds() : [],
+      standings: new Map(),
+      history: [],
+      startedAt,
+    };
+  }
+
+  private isSessionComplete(session: InternalSession): boolean {
+    return session.targetGames !== null && session.gamesCompleted >= session.targetGames;
+  }
+
+  private buildRankedPlacements<
+    T extends { playerId: string; name: string; avatarId: AvatarId }
+  >(
+    orderedPlayers: T[],
+    winnerIds: string[],
+    getRankKey: (player: T) => number
+  ): ExtractedGameOutcome['placements'] {
+    const winnerSet = new Set(winnerIds);
+    const placements: ExtractedGameOutcome['placements'] = [];
+
+    for (const p of orderedPlayers) {
+      if (winnerSet.has(p.playerId)) {
+        placements.push({
+          playerId: p.playerId,
+          name: p.name,
+          avatarId: p.avatarId,
+          rank: 1,
+        });
+      }
+    }
+
+    const nonWinners = orderedPlayers.filter((p) => !winnerSet.has(p.playerId));
+    let currentRank = 2;
+    let prevKey: number | null = null;
+    for (let i = 0; i < nonWinners.length; i++) {
+      const p = nonWinners[i];
+      const key = getRankKey(p);
+      if (prevKey !== null && key !== prevKey) {
+        currentRank = Math.min(4, currentRank + 1);
+      }
+      placements.push({
+        playerId: p.playerId,
+        name: p.name,
+        avatarId: p.avatarId,
+        rank: currentRank,
+      });
+      prevKey = key;
+    }
+
+    return placements;
+  }
+
+  private extractCompletedGameOutcome(room: InternalRoom): ExtractedGameOutcome | null {
+    const gameId = room.activeMinigameId;
+    if (!gameId) return null;
+
+    if (gameId === 'word-chain' && room.wordChainGame) {
+      const state = room.wordChainGame.getState();
+      if (state.phase !== 'game_over') return null;
+      const ordered = [...state.players].sort((a, b) => {
+        if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+        if (b.score !== a.score) return b.score - a.score;
+        return b.wordsSubmitted - a.wordsSubmitted;
+      });
+      const top = ordered.find((p) => state.winnerIds.includes(p.playerId)) ?? ordered[0];
+      return {
+        minigameId: gameId,
+        winnerIds: [...state.winnerIds],
+        placements: this.buildRankedPlacements(ordered, state.winnerIds, (p) => p.score),
+        winningDetail: top ? `${top.score.toLocaleString()} pts` : null,
+      };
+    }
+
+    if (isBenchmarkMinigame(gameId) && room.benchmarkGame) {
+      const state = room.benchmarkGame.getState();
+      if (state.phase !== 'game_over') return null;
+      const ordered = state.players;
+      const top = ordered.find((p) => state.winnerIds.includes(p.playerId)) ?? ordered[0];
+      let winningDetail: string | null = null;
+      if (top && top.bestMetric !== null) {
+        if (state.kind === 'reaction-time') winningDetail = `${top.bestMetric} ms avg`;
+        else if (state.kind === 'typing-test') winningDetail = `${top.bestMetric} WPM`;
+        else if (state.kind === 'chimp-test') winningDetail = `${top.bestMetric} numbers`;
+        else if (state.kind === 'number-memory') winningDetail = `${top.bestMetric} digits`;
+        else winningDetail = `Level ${top.bestMetric}`;
+      }
+      return {
+        minigameId: gameId,
+        winnerIds: [...state.winnerIds],
+        placements: this.buildRankedPlacements(ordered, state.winnerIds, (p) => p.score),
+        winningDetail,
+      };
+    }
+
+    if (gameId === 'poke-price' && room.pokePriceGame) {
+      const state = room.pokePriceGame.getState();
+      if (state.phase !== 'game_over') return null;
+      const ordered = state.players;
+      const top = ordered.find((p) => state.winnerIds.includes(p.playerId)) ?? ordered[0];
+      return {
+        minigameId: gameId,
+        winnerIds: [...state.winnerIds],
+        placements: this.buildRankedPlacements(ordered, state.winnerIds, (p) => p.score),
+        winningDetail: top
+          ? `${top.score.toLocaleString()} pts (${top.itemsSolved}/${state.totalRounds})`
+          : null,
+      };
+    }
+
+    if (gameId === 'edmonton-tap' && room.edmontonTapGame) {
+      const state = room.edmontonTapGame.getState();
+      if (state.phase !== 'game_over') return null;
+      const ordered = state.players;
+      const top = ordered.find((p) => state.winnerIds.includes(p.playerId)) ?? ordered[0];
+      return {
+        minigameId: gameId,
+        winnerIds: [...state.winnerIds],
+        placements: this.buildRankedPlacements(ordered, state.winnerIds, (p) => p.score),
+        winningDetail: top ? `${top.score.toLocaleString()} pts` : null,
+      };
+    }
+
+    if (room.customGame && room.customGame.kind === gameId) {
+      const outcome = room.customGame.getCompletionOutcome();
+      if (!outcome) return null;
+      return {
+        minigameId: gameId,
+        winnerIds: outcome.winnerIds,
+        placements: this.buildRankedPlacements(
+          outcome.orderedPlayers,
+          outcome.winnerIds,
+          (p) => p.score
+        ),
+        winningDetail: outcome.winningDetail,
+      };
+    }
+
+    return null;
+  }
+
+  private applyOutcomeToStandings(
+    standings: Map<string, InternalLeaderboardEntry>,
+    room: InternalRoom,
+    outcome: ExtractedGameOutcome
+  ): void {
+    for (const p of outcome.placements) {
+      const livePlayer = room.players.get(p.playerId);
+      const existing = standings.get(p.playerId) ?? {
+        playerId: p.playerId,
+        name: livePlayer?.name ?? p.name,
+        avatarId: livePlayer?.avatarId ?? p.avatarId,
+        wins: 0,
+        points: 0,
+        secondPlaces: 0,
+        thirdPlaces: 0,
+        gamesPlayed: 0,
+        wonMinigames: [],
+      };
+
+      if (livePlayer) {
+        existing.name = livePlayer.name;
+        existing.avatarId = livePlayer.avatarId;
+      }
+
+      existing.gamesPlayed += 1;
+      const pts = SESSION_POINTS_BY_RANK[p.rank] ?? 0;
+      existing.points += pts;
+
+      if (p.rank === 1) {
+        existing.wins += 1;
+        existing.wonMinigames.push(outcome.minigameId);
+      } else if (p.rank === 2) {
+        existing.secondPlaces += 1;
+      } else if (p.rank === 3) {
+        existing.thirdPlaces += 1;
+      }
+
+      standings.set(p.playerId, existing);
+    }
+  }
+
+  private maybeRecordActiveGameResult(room: InternalRoom): void {
+    if (room.phase !== 'in_game' || !room.activeMinigameId || room.session.currentGameRecorded) {
+      return;
+    }
+
+    const outcome = this.extractCompletedGameOutcome(room);
+    if (!outcome) return;
+
+    if (room.session.startedAt === null) {
+      room.session.startedAt = Date.now();
+    }
+
+    this.applyOutcomeToStandings(room.session.standings, room, outcome);
+    this.applyOutcomeToStandings(room.modeLeaderboards[room.session.mode], room, outcome);
+
+    room.session.gamesCompleted += 1;
+    room.session.currentGameRecorded = true;
+    if (!room.session.playedMinigameIds.includes(outcome.minigameId)) {
+      room.session.playedMinigameIds.push(outcome.minigameId);
+    }
+
+    const winnerNames = outcome.winnerIds.map(
+      (id) =>
+        room.players.get(id)?.name ??
+        outcome.placements.find((p) => p.playerId === id)?.name ??
+        'Player'
+    );
+
+    room.session.history.push({
+      gameNumber: room.session.gamesCompleted,
+      minigameId: outcome.minigameId,
+      winnerIds: outcome.winnerIds,
+      winnerNames,
+      winningDetail: outcome.winningDetail,
+      completedAt: Date.now(),
+    });
+  }
+
+  private serializeLeaderboard(
+    room: InternalRoom,
+    standings: Map<string, InternalLeaderboardEntry>,
+    includeCurrentPlayers: boolean
+  ): SessionLeaderboardEntry[] {
+    const merged = new Map<string, SessionLeaderboardEntry>();
+
+    for (const entry of standings.values()) {
+      const live = room.players.get(entry.playerId);
+      merged.set(entry.playerId, {
+        playerId: entry.playerId,
+        name: live?.name ?? entry.name,
+        avatarId: live?.avatarId ?? entry.avatarId,
+        connected: live?.connected ?? false,
+        wins: entry.wins,
+        points: entry.points,
+        secondPlaces: entry.secondPlaces,
+        thirdPlaces: entry.thirdPlaces,
+        gamesPlayed: entry.gamesPlayed,
+        wonMinigames: [...entry.wonMinigames],
+      });
+    }
+
+    if (includeCurrentPlayers) {
+      for (const player of room.players.values()) {
+        if (!merged.has(player.id)) {
+          merged.set(player.id, {
+            playerId: player.id,
+            name: player.name,
+            avatarId: player.avatarId,
+            connected: player.connected,
+            wins: 0,
+            points: 0,
+            secondPlaces: 0,
+            thirdPlaces: 0,
+            gamesPlayed: 0,
+            wonMinigames: [],
+          });
+        }
+      }
+    }
+
+    return Array.from(merged.values()).sort((a, b) => {
+      if (b.points !== a.points) return b.points - a.points;
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      if (b.secondPlaces !== a.secondPlaces) return b.secondPlaces - a.secondPlaces;
+      if (b.thirdPlaces !== a.thirdPlaces) return b.thirdPlaces - a.thirdPlaces;
+      return a.name.localeCompare(b.name);
+    });
   }
 
   private startWordChain(room: InternalRoom): void {
@@ -120,6 +490,7 @@ export class RoomManager {
       rng: this.rng,
       onStateChange: () => {
         room.lastActivityAt = Date.now();
+        this.maybeRecordActiveGameResult(room);
         this.onRoomStateChange?.(room.code);
       },
     });
@@ -132,6 +503,7 @@ export class RoomManager {
       rng: this.rng,
       onStateChange: () => {
         room.lastActivityAt = Date.now();
+        this.maybeRecordActiveGameResult(room);
         this.onRoomStateChange?.(room.code);
       },
     });
@@ -146,6 +518,7 @@ export class RoomManager {
       fxRate,
       onStateChange: () => {
         room.lastActivityAt = Date.now();
+        this.maybeRecordActiveGameResult(room);
         this.onRoomStateChange?.(room.code);
       },
     });
@@ -159,9 +532,64 @@ export class RoomManager {
       rng: this.rng,
       onStateChange: () => {
         room.lastActivityAt = Date.now();
+        this.maybeRecordActiveGameResult(room);
         this.onRoomStateChange?.(room.code);
       },
     });
+  }
+
+  private startCustomMinigame(room: InternalRoom, gameId: MinigameId): boolean {
+    this.stopMinigame(room);
+    const players = this.getOrderedPlayers(room);
+    const callbacks = {
+      rng: this.rng,
+      onStateChange: () => {
+        room.lastActivityAt = Date.now();
+        this.maybeRecordActiveGameResult(room);
+        this.onRoomStateChange?.(room.code);
+      },
+    };
+
+    switch (gameId) {
+      case 'perceptle':
+        room.customGame = new PerceptleGame(players, callbacks);
+        return true;
+      case 'dino-run':
+        room.customGame = new DinoRunGame(players, callbacks);
+        return true;
+      case 'captcha-duel':
+        room.customGame = new CaptchaDuelGame(players, callbacks);
+        return true;
+      case 'pictionary':
+        room.customGame = new PictionaryGame(players, callbacks);
+        return true;
+      case 'blackjack':
+        room.customGame = new BlackjackGame(players, callbacks);
+        return true;
+      case 'poker':
+        room.customGame = new PokerGame(players, callbacks);
+        return true;
+      case 'mines':
+        room.customGame = new MinesGame(players, callbacks);
+        return true;
+      case 'rocket-crash':
+        room.customGame = new RocketCrashGame(players, callbacks);
+        return true;
+      case 'song-blitz':
+        room.customGame = new SongBlitzGame(players, callbacks);
+        return true;
+      case 'higher-lower':
+        room.customGame = new HigherLowerGame(players, callbacks);
+        return true;
+      case 'color-match':
+        room.customGame = new ColorMatchGame(players, callbacks);
+        return true;
+      case 'gartic-phone':
+        room.customGame = new GarticPhoneGame(players, callbacks);
+        return true;
+      default:
+        return false;
+    }
   }
 
   private generateCode(): string {
@@ -188,6 +616,39 @@ export class RoomManager {
       }
     }
 
+    const sessionLeaderboard = this.serializeLeaderboard(
+      room,
+      room.session.standings,
+      true
+    );
+    const topEntry = sessionLeaderboard[0];
+    const leaderIds =
+      room.session.gamesCompleted > 0 && topEntry && (topEntry.points > 0 || topEntry.wins > 0)
+        ? sessionLeaderboard
+            .filter((e) => e.points === topEntry.points && e.wins === topEntry.wins)
+            .map((e) => e.playerId)
+        : [];
+
+    const session: SessionState = {
+      mode: room.session.mode,
+      targetGames: room.session.targetGames,
+      gamesCompleted: room.session.gamesCompleted,
+      currentGameRecorded: room.session.currentGameRecorded,
+      playedMinigameIds: [...room.session.playedMinigameIds],
+      queue: [...room.session.queue],
+      leaderboard: sessionLeaderboard,
+      history: [...room.session.history],
+      isComplete: this.isSessionComplete(room.session),
+      leaderIds,
+      startedAt: room.session.startedAt,
+    };
+
+    const modeLeaderboards: Record<GameMode, SessionLeaderboardEntry[]> = {
+      blitz: this.serializeLeaderboard(room, room.modeLeaderboards.blitz, false),
+      full: this.serializeLeaderboard(room, room.modeLeaderboards.full, false),
+      unlimited: this.serializeLeaderboard(room, room.modeLeaderboards.unlimited, false),
+    };
+
     return {
       code: room.code,
       phase: room.phase,
@@ -201,6 +662,56 @@ export class RoomManager {
       benchmark: room.benchmarkGame ? room.benchmarkGame.getState() : null,
       pokePrice: room.pokePriceGame ? room.pokePriceGame.getState() : null,
       edmontonTap: room.edmontonTapGame ? room.edmontonTapGame.getState() : null,
+      perceptle:
+        room.customGame?.kind === 'perceptle'
+          ? (room.customGame.getState() as PerceptleState)
+          : null,
+      dinoRun:
+        room.customGame?.kind === 'dino-run'
+          ? (room.customGame.getState() as DinoRunState)
+          : null,
+      captchaDuel:
+        room.customGame?.kind === 'captcha-duel'
+          ? (room.customGame.getState() as CaptchaDuelState)
+          : null,
+      pictionary:
+        room.customGame?.kind === 'pictionary'
+          ? (room.customGame.getState() as PictionaryState)
+          : null,
+      blackjack:
+        room.customGame?.kind === 'blackjack'
+          ? (room.customGame.getState() as BlackjackState)
+          : null,
+      poker:
+        room.customGame?.kind === 'poker'
+          ? (room.customGame.getState() as PokerState)
+          : null,
+      mines:
+        room.customGame?.kind === 'mines'
+          ? (room.customGame.getState() as MinesState)
+          : null,
+      rocketCrash:
+        room.customGame?.kind === 'rocket-crash'
+          ? (room.customGame.getState() as RocketCrashState)
+          : null,
+      songBlitz:
+        room.customGame?.kind === 'song-blitz'
+          ? (room.customGame.getState() as SongBlitzState)
+          : null,
+      higherLower:
+        room.customGame?.kind === 'higher-lower'
+          ? (room.customGame.getState() as HigherLowerState)
+          : null,
+      colorMatch:
+        room.customGame?.kind === 'color-match'
+          ? (room.customGame.getState() as ColorMatchState)
+          : null,
+      garticPhone:
+        room.customGame?.kind === 'gartic-phone'
+          ? (room.customGame.getState() as GarticPhoneState)
+          : null,
+      session,
+      modeLeaderboards,
       createdAt: room.createdAt,
     };
   }
@@ -245,6 +756,13 @@ export class RoomManager {
       benchmarkGame: null,
       pokePriceGame: null,
       edmontonTapGame: null,
+      customGame: null,
+      session: this.createFreshSession('blitz', null),
+      modeLeaderboards: {
+        blitz: new Map(),
+        full: new Map(),
+        unlimited: new Map(),
+      },
       createdAt: now,
       lastActivityAt: now,
     };
@@ -340,6 +858,7 @@ export class RoomManager {
       room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
       room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
       room.edmontonTapGame?.syncPlayers(this.getOrderedPlayers(room));
+      room.customGame?.syncPlayers(this.getOrderedPlayers(room));
 
       const { socketId: _s, ...publicPlayer } = existing;
       return { ok: true, room: this.toPublicState(room), player: publicPlayer };
@@ -395,9 +914,134 @@ export class RoomManager {
     return this.rooms.get(code)?.players.get(playerId)?.isVip ?? false;
   }
 
+  setGameMode(
+    code: string,
+    mode: string
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+    if (!isValidGameMode(mode)) {
+      return { ok: false, error: 'Unknown game mode.' };
+    }
+
+    // If switching modes in lobby, session_over, or before any games have been played, reset the session cleanly
+    if (
+      room.phase === 'lobby' ||
+      room.phase === 'session_over' ||
+      room.session.gamesCompleted === 0
+    ) {
+      room.session = this.createFreshSession(
+        mode,
+        room.phase === 'voting' ? Date.now() : null
+      );
+    } else {
+      room.session = this.createFreshSession(mode, Date.now());
+    }
+    room.lastActivityAt = Date.now();
+    return { ok: true, room: this.toPublicState(room) };
+  }
+
+  startSession(
+    code: string,
+    overrideMode?: string
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+
+    const mode: GameMode =
+      overrideMode && isValidGameMode(overrideMode) ? overrideMode : room.session.mode;
+
+    this.stopMinigame(room);
+    room.votes.clear();
+    room.lastVoteOutcome = null;
+    room.shellPings = [];
+    room.session = this.createFreshSession(mode, Date.now());
+    room.lastActivityAt = Date.now();
+
+    // Full mode plays through all playable minigames automatically via its shuffled tour queue
+    if (mode === 'full' && room.session.queue.length > 0) {
+      const firstGame = room.session.queue[0];
+      const launch = this.launchGame(code, firstGame);
+      if (!launch.ok) return launch;
+      return { ok: true, room: launch.room };
+    }
+
+    room.phase = 'voting';
+    room.activeMinigameId = null;
+    return { ok: true, room: this.toPublicState(room) };
+  }
+
+  advanceSession(
+    code: string
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+
+    this.maybeRecordActiveGameResult(room);
+
+    if (this.isSessionComplete(room.session)) {
+      this.stopMinigame(room);
+      room.phase = 'session_over';
+      room.activeMinigameId = null;
+      room.votes.clear();
+      room.shellPings = [];
+      room.lastActivityAt = Date.now();
+      return { ok: true, room: this.toPublicState(room) };
+    }
+
+    if (room.session.mode === 'full') {
+      const nextQueued = room.session.queue.find(
+        (id) => !room.session.playedMinigameIds.includes(id)
+      );
+      if (!nextQueued) {
+        this.stopMinigame(room);
+        room.phase = 'session_over';
+        room.activeMinigameId = null;
+        room.lastActivityAt = Date.now();
+        return { ok: true, room: this.toPublicState(room) };
+      }
+      const launch = this.launchGame(code, nextQueued);
+      if (!launch.ok) return launch;
+      return { ok: true, room: launch.room };
+    }
+
+    // Blitz & Unlimited open voting for the next minigame
+    this.stopMinigame(room);
+    room.phase = 'voting';
+    room.activeMinigameId = null;
+    room.lastVoteOutcome = null;
+    room.votes.clear();
+    room.shellPings = [];
+    room.lastActivityAt = Date.now();
+    return { ok: true, room: this.toPublicState(room) };
+  }
+
+  endSession(
+    code: string
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+
+    this.maybeRecordActiveGameResult(room);
+    this.stopMinigame(room);
+    room.phase = 'session_over';
+    room.activeMinigameId = null;
+    room.votes.clear();
+    room.shellPings = [];
+    room.lastActivityAt = Date.now();
+    return { ok: true, room: this.toPublicState(room) };
+  }
+
   openVoting(code: string): { ok: true; room: RoomState } | { ok: false; error: string } {
     const room = this.rooms.get(code);
     if (!room) return { ok: false, error: 'Room not found.' };
+
+    this.maybeRecordActiveGameResult(room);
+    if (this.isSessionComplete(room.session)) {
+      room.session = this.createFreshSession(room.session.mode, Date.now());
+    } else if (room.session.startedAt === null) {
+      room.session.startedAt = Date.now();
+    }
 
     this.stopMinigame(room);
     room.phase = 'voting';
@@ -423,6 +1067,17 @@ export class RoomManager {
     }
     if (!isValidMinigameId(minigameId)) {
       return { ok: false, error: 'Unknown minigame.' };
+    }
+
+    if (
+      room.session.mode === 'blitz' &&
+      room.session.playedMinigameIds.includes(minigameId) &&
+      PLAYABLE_MINIGAME_IDS.some((id) => !room.session.playedMinigameIds.includes(id))
+    ) {
+      return {
+        ok: false,
+        error: 'Already played in this Blitz session — vote for a new game!',
+      };
     }
 
     const currentVote = room.votes.get(playerId);
@@ -485,15 +1140,33 @@ export class RoomManager {
         .filter(([, count]) => count === maxVotes)
         .map(([id]) => id);
 
-      const winnerIndex = Math.floor(this.rng() * tiedIds.length);
-      const winnerId = tiedIds[winnerIndex] ?? MINIGAMES[0].id;
+      // When 0 votes were cast, prefer unplayed playable minigames so random pick always launches a real game
+      let candidateIds = tiedIds;
+      if (maxVotes === 0) {
+        const unplayedPlayable = PLAYABLE_MINIGAME_IDS.filter(
+          (id) => !room.session.playedMinigameIds.includes(id)
+        );
+        if (unplayedPlayable.length > 0) {
+          candidateIds = [...unplayedPlayable];
+        } else {
+          candidateIds = [...PLAYABLE_MINIGAME_IDS];
+        }
+      }
+
+      const winnerIndex = Math.floor(this.rng() * candidateIds.length);
+      const winnerId = candidateIds[winnerIndex] ?? MINIGAMES[0].id;
 
       outcome = {
         winnerId,
-        wasTie: tiedIds.length > 1,
-        tiedIds,
+        wasTie: candidateIds.length > 1,
+        tiedIds: candidateIds,
       };
     }
+
+    if (room.session.startedAt === null) {
+      room.session.startedAt = Date.now();
+    }
+    room.session.currentGameRecorded = false;
 
     this.stopMinigame(room);
     room.phase = 'in_game';
@@ -510,6 +1183,8 @@ export class RoomManager {
       this.startEdmontonTap(room);
     } else if (isBenchmarkMinigame(outcome.winnerId)) {
       this.startBenchmark(room, outcome.winnerId);
+    } else {
+      this.startCustomMinigame(room, outcome.winnerId);
     }
 
     return { ok: true, room: this.toPublicState(room), outcome };
@@ -522,8 +1197,13 @@ export class RoomManager {
     const room = this.rooms.get(code);
     if (!room) return { ok: false, error: 'Room not found.' };
 
+    this.maybeRecordActiveGameResult(room);
     this.stopMinigame(room);
-    room.phase = toVoting ? 'voting' : 'lobby';
+    if (toVoting && this.isSessionComplete(room.session)) {
+      room.phase = 'session_over';
+    } else {
+      room.phase = toVoting ? 'voting' : 'lobby';
+    }
     room.activeMinigameId = null;
     room.lastVoteOutcome = null;
     room.votes.clear();
@@ -558,6 +1238,10 @@ export class RoomManager {
     if (!room) return { ok: false, error: 'Room not found.' };
     if (room.phase !== 'in_game' || room.activeMinigameId !== 'word-chain') {
       return { ok: false, error: 'Word Chain is not active.' };
+    }
+    this.maybeRecordActiveGameResult(room);
+    if (!this.isSessionComplete(room.session)) {
+      room.session.currentGameRecorded = false;
     }
     this.startWordChain(room);
     room.lastActivityAt = Date.now();
@@ -625,6 +1309,10 @@ export class RoomManager {
     ) {
       return { ok: false, error: 'No benchmark game is active.' };
     }
+    this.maybeRecordActiveGameResult(room);
+    if (!this.isSessionComplete(room.session)) {
+      room.session.currentGameRecorded = false;
+    }
     this.startBenchmark(room, room.activeMinigameId);
     room.lastActivityAt = Date.now();
     return { ok: true, room: this.toPublicState(room) };
@@ -651,6 +1339,10 @@ export class RoomManager {
     if (!room) return { ok: false, error: 'Room not found.' };
     if (room.phase !== 'in_game' || room.activeMinigameId !== 'poke-price') {
       return { ok: false, error: 'PokéPrice is not active.' };
+    }
+    this.maybeRecordActiveGameResult(room);
+    if (!this.isSessionComplete(room.session)) {
+      room.session.currentGameRecorded = false;
     }
     this.startPokePrice(room);
     room.lastActivityAt = Date.now();
@@ -680,9 +1372,65 @@ export class RoomManager {
     if (room.phase !== 'in_game' || room.activeMinigameId !== 'edmonton-tap') {
       return { ok: false, error: 'YEG Map Tap is not active.' };
     }
+    this.maybeRecordActiveGameResult(room);
+    if (!this.isSessionComplete(room.session)) {
+      room.session.currentGameRecorded = false;
+    }
     this.startEdmontonTap(room);
     room.lastActivityAt = Date.now();
     return { ok: true, room: this.toPublicState(room) };
+  }
+
+  handleMinigameAction(
+    code: string,
+    playerId: string | null,
+    isHostOrVip: boolean,
+    action: string,
+    data?: Record<string, unknown>
+  ): { ok: true; data?: Record<string, unknown> } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room || room.phase !== 'in_game' || !room.customGame) {
+      return { ok: false, error: 'No active minigame.' };
+    }
+    const res = room.customGame.handleAction(playerId, isHostOrVip, action, data);
+    if (res.ok) {
+      room.lastActivityAt = Date.now();
+    }
+    return res;
+  }
+
+  restartCustomMinigame(
+    code: string
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+    if (room.phase !== 'in_game' || !room.activeMinigameId || !room.customGame) {
+      return { ok: false, error: 'No active minigame to restart.' };
+    }
+    this.maybeRecordActiveGameResult(room);
+    if (!this.isSessionComplete(room.session)) {
+      room.session.currentGameRecorded = false;
+    }
+    this.startCustomMinigame(room, room.activeMinigameId);
+    room.lastActivityAt = Date.now();
+    return { ok: true, room: this.toPublicState(room) };
+  }
+
+  getPrivateStateDeliveries(
+    rawCode: string
+  ): Array<{ socketId: string; payload: MinigamePrivateState | null }> {
+    const room = this.rooms.get(rawCode.trim().toUpperCase());
+    if (!room) return [];
+    const deliveries: Array<{ socketId: string; payload: MinigamePrivateState | null }> = [];
+    for (const player of room.players.values()) {
+      if (!player.socketId) continue;
+      const payload =
+        room.phase === 'in_game' && room.customGame?.getPrivateState
+          ? room.customGame.getPrivateState(player.id)
+          : null;
+      deliveries.push({ socketId: player.socketId, payload });
+    }
+    return deliveries;
   }
 
   recordShellPing(

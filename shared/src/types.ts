@@ -1,10 +1,74 @@
 import type { AvatarId } from './avatars.js';
-import type { BenchmarkKind, MinigameId } from './minigames.js';
+import type { BenchmarkKind, GameMode, MinigameId } from './minigames.js';
+import type {
+  BlackjackState,
+  CaptchaDuelState,
+  ColorMatchState,
+  DinoRunState,
+  GarticPhoneState,
+  HigherLowerState,
+  MinesState,
+  MinigamePrivateState,
+  PerceptleState,
+  PictionaryState,
+  PokerState,
+  RocketCrashState,
+  SongBlitzState,
+} from './newMinigamesTypes.js';
 
 export const MAX_PLAYERS = 16;
 export const ROOM_CODE_LENGTH = 4;
 
-export type LobbyPhase = 'lobby' | 'voting' | 'in_game';
+export type LobbyPhase = 'lobby' | 'voting' | 'in_game' | 'session_over';
+
+export interface SessionLeaderboardEntry {
+  playerId: string;
+  name: string;
+  avatarId: AvatarId;
+  connected: boolean;
+  /** Number of 1st-place minigame wins */
+  wins: number;
+  /** Total session points (1st = +100, 2nd = +50, 3rd = +25) */
+  points: number;
+  secondPlaces: number;
+  thirdPlaces: number;
+  gamesPlayed: number;
+  /** Minigames won */
+  wonMinigames: MinigameId[];
+}
+
+export interface CompletedMinigameRecord {
+  gameNumber: number;
+  minigameId: MinigameId;
+  winnerIds: string[];
+  winnerNames: string[];
+  /** Headline stat from the minigame (e.g. "4,250 pts" or "215 ms") */
+  winningDetail: string | null;
+  completedAt: number;
+}
+
+export interface SessionState {
+  mode: GameMode;
+  /** Target minigame count (5 for blitz, all playable for full, null for unlimited) */
+  targetGames: number | null;
+  /** Completed minigames so far in this session */
+  gamesCompleted: number;
+  /** Whether the currently active minigame has already been scored */
+  currentGameRecorded: boolean;
+  /** Minigames completed in this session */
+  playedMinigameIds: MinigameId[];
+  /** Ordered tour queue (populated for 'full' mode) */
+  queue: MinigameId[];
+  /** Ranked standings for this session */
+  leaderboard: SessionLeaderboardEntry[];
+  /** Chronological recap of completed games */
+  history: CompletedMinigameRecord[];
+  /** True once gamesCompleted reaches targetGames */
+  isComplete: boolean;
+  /** Current #1 playerId(s) */
+  leaderIds: string[];
+  startedAt: number | null;
+}
 
 export interface Player {
   id: string;
@@ -333,6 +397,21 @@ export interface RoomState {
   benchmark: BenchmarkState | null;
   pokePrice: PokePriceState | null;
   edmontonTap: EdmontonTapState | null;
+  perceptle: PerceptleState | null;
+  dinoRun: DinoRunState | null;
+  captchaDuel: CaptchaDuelState | null;
+  pictionary: PictionaryState | null;
+  blackjack: BlackjackState | null;
+  poker: PokerState | null;
+  mines: MinesState | null;
+  rocketCrash: RocketCrashState | null;
+  songBlitz: SongBlitzState | null;
+  higherLower: HigherLowerState | null;
+  colorMatch: ColorMatchState | null;
+  garticPhone: GarticPhoneState | null;
+  session: SessionState;
+  /** Cumulative leaderboards tracked separately for each game mode in this room */
+  modeLeaderboards: Record<GameMode, SessionLeaderboardEntry[]>;
   createdAt: number;
 }
 
@@ -365,6 +444,16 @@ export interface ClientToServerEvents {
     ack: (res: AckResponse<{ room: RoomState }>) => void
   ) => void;
   'host:open_voting': (ack?: (res: AckResponse) => void) => void;
+  'host:set_game_mode': (
+    payload: { mode: GameMode },
+    ack?: (res: AckResponse) => void
+  ) => void;
+  'host:start_session': (
+    payload?: { mode?: GameMode },
+    ack?: (res: AckResponse) => void
+  ) => void;
+  'host:advance_session': (ack?: (res: AckResponse) => void) => void;
+  'host:end_session': (ack?: (res: AckResponse) => void) => void;
   'host:launch_game': (
     payload: { minigameId?: MinigameId },
     ack?: (res: AckResponse<{ outcome: VoteOutcome }>) => void
@@ -393,6 +482,16 @@ export interface ClientToServerEvents {
     ack?: (res: AckResponse) => void
   ) => void;
   'player:vip_open_voting': (ack?: (res: AckResponse) => void) => void;
+  'player:vip_set_game_mode': (
+    payload: { mode: GameMode },
+    ack?: (res: AckResponse) => void
+  ) => void;
+  'player:vip_start_session': (
+    payload?: { mode?: GameMode },
+    ack?: (res: AckResponse) => void
+  ) => void;
+  'player:vip_advance_session': (ack?: (res: AckResponse) => void) => void;
+  'player:vip_end_session': (ack?: (res: AckResponse) => void) => void;
   'player:vip_launch_game': (
     payload?: { minigameId?: MinigameId },
     ack?: (res: AckResponse<{ outcome: VoteOutcome }>) => void
@@ -442,10 +541,17 @@ export interface ClientToServerEvents {
     ack?: (res: AckResponse) => void
   ) => void;
   'edmonton_tap:play_again': (ack?: (res: AckResponse) => void) => void;
+
+  'minigame:action': (
+    payload: { action: string; data?: Record<string, unknown> },
+    ack?: (res: AckResponse<Record<string, unknown>>) => void
+  ) => void;
+  'minigame:play_again': (ack?: (res: AckResponse) => void) => void;
 }
 
 export interface ServerToClientEvents {
   'room:state': (state: RoomState) => void;
+  'minigame:private': (payload: MinigamePrivateState | null) => void;
   'room:closed': (payload: { reason: string }) => void;
   'player:kicked': (payload: { reason: string }) => void;
 }

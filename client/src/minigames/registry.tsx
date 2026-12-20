@@ -1,10 +1,8 @@
 import type { ComponentType } from 'react';
 import type { MinigameId } from '@friends-box/shared';
-import {
-  EmptyHostMinigameShell,
-  EmptyPlayerMinigameShell,
-  type HostMinigameProps,
-  type PlayerMinigameProps,
+import type {
+  HostMinigameProps,
+  PlayerMinigameProps,
 } from './EmptyMinigameShell';
 import { WordChainHostView, WordChainPlayerView } from './WordChainGame';
 import { BenchmarkHostView } from './benchmark/BenchmarkHostView';
@@ -14,6 +12,18 @@ import {
   EdmontonTapHostView,
   EdmontonTapPlayerView,
 } from './EdmontonMapTapGame';
+import { PerceptleHostView, PerceptlePlayerView } from './PerceptleGame';
+import { DinoRunHostView, DinoRunPlayerView } from './DinoRunGame';
+import { CaptchaDuelHostView, CaptchaDuelPlayerView } from './CaptchaDuelGame';
+import { PictionaryHostView, PictionaryPlayerView } from './PictionaryGame';
+import { BlackjackHostView, BlackjackPlayerView } from './BlackjackGame';
+import { PokerHostView, PokerPlayerView } from './PokerGame';
+import { MinesHostView, MinesPlayerView } from './MinesGame';
+import { RocketCrashHostView, RocketCrashPlayerView } from './RocketCrashGame';
+import { SongBlitzHostView, SongBlitzPlayerView } from './SongBlitzGame';
+import { HigherLowerHostView, HigherLowerPlayerView } from './HigherLowerGame';
+import { ColorMatchHostView, ColorMatchPlayerView } from './ColorMatchGame';
+import { GarticPhoneHostView, GarticPhonePlayerView } from './GarticPhoneGame';
 
 export interface MinigameModule {
   HostView: ComponentType<HostMinigameProps>;
@@ -21,23 +31,9 @@ export interface MinigameModule {
 }
 
 /**
- * Plug-and-play minigame registry.
- * Swap out EmptyHostMinigameShell / EmptyPlayerMinigameShell per game
- * as you implement each minigame!
+ * Plug-and-play minigame registry covering all 17 playable minigames.
  */
 export const MINIGAME_MODULES: Record<MinigameId, MinigameModule> = {
-  'trivia-blitz': {
-    HostView: EmptyHostMinigameShell,
-    PlayerView: EmptyPlayerMinigameShell,
-  },
-  'sketch-mash': {
-    HostView: EmptyHostMinigameShell,
-    PlayerView: EmptyPlayerMinigameShell,
-  },
-  'hot-takes': {
-    HostView: EmptyHostMinigameShell,
-    PlayerView: EmptyPlayerMinigameShell,
-  },
   'word-chain': {
     HostView: WordChainHostView,
     PlayerView: WordChainPlayerView,
@@ -73,5 +69,53 @@ export const MINIGAME_MODULES: Record<MinigameId, MinigameModule> = {
   'edmonton-tap': {
     HostView: EdmontonTapHostView,
     PlayerView: EdmontonTapPlayerView,
+  },
+  perceptle: {
+    HostView: PerceptleHostView,
+    PlayerView: PerceptlePlayerView,
+  },
+  'dino-run': {
+    HostView: DinoRunHostView,
+    PlayerView: DinoRunPlayerView,
+  },
+  'captcha-duel': {
+    HostView: CaptchaDuelHostView,
+    PlayerView: CaptchaDuelPlayerView,
+  },
+  pictionary: {
+    HostView: PictionaryHostView,
+    PlayerView: PictionaryPlayerView,
+  },
+  blackjack: {
+    HostView: BlackjackHostView,
+    PlayerView: BlackjackPlayerView,
+  },
+  poker: {
+    HostView: PokerHostView,
+    PlayerView: PokerPlayerView,
+  },
+  mines: {
+    HostView: MinesHostView,
+    PlayerView: MinesPlayerView,
+  },
+  'rocket-crash': {
+    HostView: RocketCrashHostView,
+    PlayerView: RocketCrashPlayerView,
+  },
+  'song-blitz': {
+    HostView: SongBlitzHostView,
+    PlayerView: SongBlitzPlayerView,
+  },
+  'higher-lower': {
+    HostView: HigherLowerHostView,
+    PlayerView: HigherLowerPlayerView,
+  },
+  'color-match': {
+    HostView: ColorMatchHostView,
+    PlayerView: ColorMatchPlayerView,
+  },
+  'gartic-phone': {
+    HostView: GarticPhoneHostView,
+    PlayerView: GarticPhonePlayerView,
   },
 };

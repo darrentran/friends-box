@@ -1,6 +1,7 @@
 import { io, type Socket } from 'socket.io-client';
 import type {
   ClientToServerEvents,
+  MinigamePrivateState,
   ServerToClientEvents,
   AvatarId,
 } from '@friends-box/shared';
@@ -8,6 +9,8 @@ import type {
 export type FriendsSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 let socketInstance: FriendsSocket | null = null;
+let latestPrivateState: MinigamePrivateState | null = null;
+const privateListeners = new Set<(state: MinigamePrivateState | null) => void>();
 
 export function getSocket(): FriendsSocket {
   if (!socketInstance) {
@@ -19,8 +22,28 @@ export function getSocket(): FriendsSocket {
       reconnectionDelay: 600,
       reconnectionDelayMax: 3000,
     });
+    socketInstance.on('minigame:private', (payload) => {
+      latestPrivateState = payload;
+      for (const listener of privateListeners) {
+        listener(payload);
+      }
+    });
   }
   return socketInstance;
+}
+
+export function getLatestPrivateMinigameState(): MinigamePrivateState | null {
+  return latestPrivateState;
+}
+
+export function subscribePrivateMinigameState(
+  cb: (state: MinigamePrivateState | null) => void
+): () => void {
+  getSocket();
+  privateListeners.add(cb);
+  return () => {
+    privateListeners.delete(cb);
+  };
 }
 
 const HOST_SESSION_KEY = 'friends_box_host_session';
