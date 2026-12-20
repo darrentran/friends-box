@@ -8,6 +8,7 @@ import {
   emitMinigamePlayAgain,
   useCountdownMs,
 } from './newGameShared';
+import { playSfx } from '../lib/audio';
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -177,10 +178,12 @@ export function DinoRunPlayerView({
     let frame = 0;
     const obstacles: Obstacle[] = [];
 
+    let nextMilestone = 250;
     jumpRef.current = () => {
       if (!alive) return;
       if (dinoY <= 1) {
         vy = 520;
+        playSfx('jump');
       }
     };
     duckRef.current = (down: boolean) => {
@@ -219,6 +222,10 @@ export function DinoRunPlayerView({
       if (alive) {
         speed = Math.min(540, speed + dt * 9.5);
         distance += speed * dt * 0.085;
+        if (distance >= nextMilestone) {
+          nextMilestone += 250;
+          playSfx('correct');
+        }
         groundOffset = (groundOffset + speed * dt) % 24;
 
         // Physics

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BenchmarkState, Player } from '@friends-box/shared';
 import { getSocket } from '../../lib/socket';
+import { playSfx } from '../../lib/audio';
 import { vibrate } from './benchmarkHelpers';
 
 interface ReactionTimePhoneProps {
@@ -66,6 +67,7 @@ export function ReactionTimePhone({
     tappedRoundRef.current = reaction.roundNumber;
 
     if (!isGreen || greenPerfRef.current === null) {
+      playSfx('wrong');
       vibrate([60, 40, 90]);
       setLocalResult({
         round: reaction.roundNumber,
@@ -81,6 +83,7 @@ export function ReactionTimePhone({
     }
 
     const elapsed = Math.max(60, Math.round(performance.now() - greenPerfRef.current));
+    playSfx('correct');
     vibrate(25);
     setLocalResult({
       round: reaction.roundNumber,

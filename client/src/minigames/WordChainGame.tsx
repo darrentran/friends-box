@@ -6,6 +6,7 @@ import type {
 } from '@friends-box/shared';
 import { AvatarArt } from '../components/AvatarArt';
 import { getSocket } from '../lib/socket';
+import { playSfx } from '../lib/audio';
 import type {
   HostMinigameProps,
   PlayerMinigameProps,
@@ -814,11 +815,13 @@ export function WordChainPlayerView({
       if (!res || !res.ok) {
         setError(res?.error ?? 'Try another answer!');
         setShakeKey((k) => k + 1);
+        playSfx('wrong');
         vibrate([35, 30, 35]);
         inputRef.current?.focus();
         inputRef.current?.select();
         return;
       }
+      playSfx('correct');
       vibrate(25);
       setMyAccepted({
         round: game.roundNumber,

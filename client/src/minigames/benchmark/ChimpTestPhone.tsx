@@ -5,6 +5,7 @@ import {
   type Player,
 } from '@friends-box/shared';
 import { getSocket } from '../../lib/socket';
+import { playSfx } from '../../lib/audio';
 import { vibrate } from './benchmarkHelpers';
 
 interface ChimpTestPhoneProps {
@@ -68,6 +69,7 @@ export function ChimpTestPhone({ game, me }: ChimpTestPhoneProps) {
     if (value === undefined || value < nextExpected) return;
 
     if (value === nextExpected) {
+      playSfx('click');
       vibrate(15);
       if (value === 1 && board.hideAfterFirst) {
         setHidden(true);
@@ -80,6 +82,7 @@ export function ChimpTestPhone({ game, me }: ChimpTestPhoneProps) {
         setScore(nextScore);
         setNextExpected(value + 1);
         setStage('cleared');
+        playSfx('correct');
         vibrate([25, 30, 35]);
 
         emitUpdate({
@@ -103,6 +106,7 @@ export function ChimpTestPhone({ game, me }: ChimpTestPhoneProps) {
     }
 
     // Wrong tile tapped!
+    playSfx('wrong');
     vibrate([60, 40, 80]);
     const nextLives = Math.max(0, lives - 1);
     setWrongCell(cellIdx);

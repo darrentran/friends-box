@@ -8,6 +8,7 @@ import type {
 import { AvatarArt } from '../components/AvatarArt';
 import { MinigameIcon } from '../components/MinigameIcon';
 import { getSocket } from '../lib/socket';
+import { playSfx } from '../lib/audio';
 import type {
   HostMinigameProps,
   PlayerMinigameProps,
@@ -679,6 +680,7 @@ export function PokePricePlayerView({
       if (!res || !res.ok) {
         setError(res?.error ?? 'Could not submit guess.');
         setShakeKey((k) => k + 1);
+        playSfx('wrong');
         vibrate(40);
         return;
       }
@@ -688,11 +690,14 @@ export function PokePricePlayerView({
       setInput('');
 
       if (solved) {
+        playSfx('correct');
         vibrate([25, 30, 50]);
       } else if (clue.temp === 'close') {
+        playSfx('lock');
         vibrate(25);
         inputRef.current?.focus();
       } else {
+        playSfx('tick');
         vibrate([40, 25, 40]);
         inputRef.current?.focus();
       }

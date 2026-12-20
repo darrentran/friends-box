@@ -5,6 +5,7 @@ import {
   type Player,
 } from '@friends-box/shared';
 import { getSocket } from '../../lib/socket';
+import { playSfx } from '../../lib/audio';
 import { vibrate } from './benchmarkHelpers';
 
 interface NumberMemoryPhoneProps {
@@ -106,6 +107,7 @@ export function NumberMemoryPhone({ game, me }: NumberMemoryPhoneProps) {
       setBestDigits(nextBest);
       setScore(nextScore);
       setStage('correct');
+      playSfx('correct');
       vibrate([25, 30, 35]);
 
       emitUpdate({
@@ -124,6 +126,7 @@ export function NumberMemoryPhone({ game, me }: NumberMemoryPhoneProps) {
     const nextLives = Math.max(0, lives - 1);
     setLives(nextLives);
     setStage('wrong');
+    playSfx('wrong');
     vibrate([70, 40, 100]);
 
     emitUpdate({

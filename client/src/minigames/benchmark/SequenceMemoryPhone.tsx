@@ -5,6 +5,7 @@ import {
   type Player,
 } from '@friends-box/shared';
 import { getSocket } from '../../lib/socket';
+import { playSfx } from '../../lib/audio';
 import { vibrate } from './benchmarkHelpers';
 
 interface SequenceMemoryPhoneProps {
@@ -108,6 +109,7 @@ export function SequenceMemoryPhone({ game, me }: SequenceMemoryPhoneProps) {
 
     const expected = sequence[stepIndex];
     if (tileIdx === expected) {
+      playSfx('click');
       vibrate(15);
       setTappedTile(tileIdx);
       window.setTimeout(() => setTappedTile((cur) => (cur === tileIdx ? null : cur)), 170);
@@ -120,6 +122,7 @@ export function SequenceMemoryPhone({ game, me }: SequenceMemoryPhoneProps) {
         setScore(nextScore);
         setStepIndex(nextStep);
         setStage('cleared');
+        playSfx('correct');
         vibrate([25, 30, 35]);
 
         emitUpdate({
@@ -139,6 +142,7 @@ export function SequenceMemoryPhone({ game, me }: SequenceMemoryPhoneProps) {
     }
 
     // Wrong tile
+    playSfx('wrong');
     vibrate([60, 40, 90]);
     const nextLives = Math.max(0, lives - 1);
     setWrongTile(tileIdx);

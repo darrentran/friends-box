@@ -5,6 +5,7 @@ import {
   type Player,
 } from '@friends-box/shared';
 import { getSocket } from '../../lib/socket';
+import { playSfx } from '../../lib/audio';
 import { vibrate } from './benchmarkHelpers';
 
 interface VisualMemoryPhoneProps {
@@ -80,6 +81,7 @@ export function VisualMemoryPhone({ game, me }: VisualMemoryPhoneProps) {
 
     const isTarget = board.targets.includes(cellIdx);
     if (isTarget) {
+      playSfx('click');
       vibrate(15);
       const nextFound = [...found, cellIdx];
       setFound(nextFound);
@@ -90,6 +92,7 @@ export function VisualMemoryPhone({ game, me }: VisualMemoryPhoneProps) {
         setBestCleared(nextBest);
         setScore(nextScore);
         setStage('cleared');
+        playSfx('correct');
         vibrate([25, 30, 35]);
 
         emitUpdate({
@@ -107,6 +110,7 @@ export function VisualMemoryPhone({ game, me }: VisualMemoryPhoneProps) {
     }
 
     // Wrong tile
+    playSfx('wrong');
     vibrate([45, 30, 45]);
     const nextWrong = [...wrong, cellIdx];
     setWrong(nextWrong);

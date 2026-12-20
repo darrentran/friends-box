@@ -5,6 +5,7 @@ import {
   type Player,
 } from '@friends-box/shared';
 import { getSocket } from '../../lib/socket';
+import { playSfx } from '../../lib/audio';
 import { vibrate } from './benchmarkHelpers';
 
 interface TypingSprintPhoneProps {
@@ -48,6 +49,7 @@ export function TypingSprintPhone({ game, me }: TypingSprintPhoneProps) {
 
     if (reachedEnd) {
       setDone(true);
+      playSfx('correct');
       vibrate(30);
       getSocket().emit('benchmark:typing_progress', {
         typedText: nextValue,

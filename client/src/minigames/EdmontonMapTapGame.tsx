@@ -6,6 +6,7 @@ import type {
 import { AvatarArt } from '../components/AvatarArt';
 import { MinigameIcon } from '../components/MinigameIcon';
 import { getSocket } from '../lib/socket';
+import { playSfx } from '../lib/audio';
 import type {
   HostMinigameProps,
   PlayerMinigameProps,
@@ -452,9 +453,11 @@ export function EdmontonTapPlayerView({
       setSubmitting(false);
       if (!res || !res.ok) {
         setError(res?.error ?? 'Could not lock pin.');
+        playSfx('wrong');
         vibrate(40);
         return;
       }
+      playSfx('lock');
       vibrate(25);
     });
   }

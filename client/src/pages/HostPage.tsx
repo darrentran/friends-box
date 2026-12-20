@@ -28,6 +28,8 @@ import {
   isActiveMinigameOver,
 } from '../components/SessionLeaderboard';
 import { MINIGAME_MODULES } from '../minigames/registry';
+import { AudioControls } from '../components/AudioControls';
+import { useRoomAudio } from '../lib/audio';
 
 interface HostPageProps {
   onNavigate: (path: string) => void;
@@ -40,6 +42,8 @@ export function HostPage({ onNavigate }: HostPageProps) {
   const [lanIp, setLanIp] = useState<string | null>(null);
   const [creating, setCreating] = useState<boolean>(true);
   const [showLeaderboardModal, setShowLeaderboardModal] = useState<boolean>(false);
+
+  useRoomAudio(room, 'host');
 
   useEffect(() => {
     fetch('/api/network-info')
@@ -312,6 +316,8 @@ export function HostPage({ onNavigate }: HostPageProps) {
             <span className="text-white">{room.players.length}</span>
             <span className="text-[#9A93C2]">/ {room.maxPlayers} PLAYERS</span>
           </div>
+
+          <AudioControls />
 
           <button
             id="host-new-room-btn"

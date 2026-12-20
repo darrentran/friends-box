@@ -1,5 +1,7 @@
+import { useEffect, useRef } from 'react';
 import type { HostMinigameProps, PlayerMinigameProps } from './EmptyMinigameShell';
 import { AvatarArt } from '../components/AvatarArt';
+import { playSfx } from '../lib/audio';
 import {
   HostGameOverPodium,
   HostGameTopBar,
@@ -168,6 +170,20 @@ export function HigherLowerPlayerView({
 }: PlayerMinigameProps) {
   const game = room.higherLower;
   const myState = game?.players.find((p) => p.playerId === me.id) ?? null;
+  const lastSoundRoundRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!game || !myState) return;
+    if (game.phase === 'round_result' && game.roundNumber !== lastSoundRoundRef.current) {
+      lastSoundRoundRef.current = game.roundNumber;
+      if (myState.lastCorrect === true) {
+        playSfx('correct');
+      } else if (myState.lastCorrect === false) {
+        playSfx('wrong');
+      }
+    }
+  }, [game?.phase, game?.roundNumber, myState?.lastCorrect]);
+
   if (!game || !myState) return null;
 
   if (game.phase === 'game_over') {

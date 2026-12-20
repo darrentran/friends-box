@@ -30,6 +30,8 @@ import {
   isActiveMinigameOver,
 } from '../components/SessionLeaderboard';
 import { MINIGAME_MODULES } from '../minigames/registry';
+import { AudioControls } from '../components/AudioControls';
+import { playSfx, useRoomAudio } from '../lib/audio';
 
 interface JoinPageProps {
   initialCode?: string;
@@ -61,6 +63,8 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [connected, setConnected] = useState(true);
   const [showLeaderboardModal, setShowLeaderboardModal] = useState(false);
+
+  useRoomAudio(room, 'player');
 
   const codeRefs = useRef<Array<HTMLInputElement | null>>([]);
   const joinedCodeRef = useRef<string | null>(null);
@@ -394,7 +398,10 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
                       key={av.id}
                       id={`avatar-pick-${av.id}`}
                       type="button"
-                      onClick={() => setAvatarId(av.id)}
+                      onClick={() => {
+                        playSfx('click');
+                        setAvatarId(av.id);
+                      }}
                       aria-label={av.label}
                       aria-pressed={selected}
                       className={`p-0.5 rounded-2xl flex items-center justify-center transition-transform cursor-pointer border-2 ${
@@ -502,6 +509,8 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
             <span className="text-[#9A93C2]">ROOM</span>
             <span className="text-white">{room.code}</span>
           </span>
+
+          <AudioControls compact />
 
           <button
             id="player-leave-btn"

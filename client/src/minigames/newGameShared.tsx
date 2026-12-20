@@ -11,6 +11,7 @@ import {
   subscribePrivateMinigameState,
 } from '../lib/socket';
 import { AvatarArt } from '../components/AvatarArt';
+import { playSfx } from '../lib/audio';
 
 export function usePrivateMinigameState<T extends MinigamePrivateState>(
   minigameId: T['minigameId']
@@ -35,12 +36,48 @@ export function emitMinigameAction(
   data?: Record<string, unknown>,
   onDone?: (res: { ok: true; data: Record<string, unknown> } | { ok: false; error: string }) => void
 ): void {
+  const silentActions = new Set(['progress', 'stroke', 'clear', 'undo']);
   getSocket().emit('minigame:action', { action, data }, (res) => {
+    if (res && !silentActions.has(action)) {
+      if (!res.ok) {
+        playSfx('wrong');
+      } else {
+        const d = res.data ?? {};
+        if (action === 'reveal') {
+          playSfx(d.hitMine ? 'bomb' : 'gem');
+        } else if (action === 'cashout' || action === 'bail') {
+          playSfx('cashout');
+        } else if (action === 'crash') {
+          playSfx('bomb');
+        } else if (action === 'start') {
+          playSfx('launch');
+        } else if (action === 'hit' || action === 'double') {
+          playSfx('card');
+        } else if (
+          action === 'bet' ||
+          action === 'start_board' ||
+          action === 'call' ||
+          action === 'raise' ||
+          action === 'all_in'
+        ) {
+          playSfx('chip');
+        } else if (typeof d.correct === 'boolean') {
+          playSfx(d.correct ? 'correct' : 'wrong');
+        } else if (d.solved === true) {
+          playSfx('correct');
+        } else if (action === 'set_mode' || action === 'extend_clip' || action === 'next_book') {
+          playSfx('click');
+        } else {
+          playSfx('lock');
+        }
+      }
+    }
     if (res && onDone) onDone(res);
   });
 }
 
 export function emitMinigamePlayAgain(): void {
+  playSfx('launch');
   getSocket().emit('minigame:play_again');
 }
 

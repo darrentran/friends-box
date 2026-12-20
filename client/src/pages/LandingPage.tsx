@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ROOM_CODE_LENGTH } from '@friends-box/shared';
 import { Logo } from '../components/Logo';
+import { AudioControls } from '../components/AudioControls';
+import { playSfx, useRoomAudio } from '../lib/audio';
 
 interface LandingPageProps {
   onNavigate: (path: string) => void;
@@ -8,9 +10,11 @@ interface LandingPageProps {
 
 export function LandingPage({ onNavigate }: LandingPageProps) {
   const [quickCode, setQuickCode] = useState('');
+  useRoomAudio(null, 'landing');
 
   function handleQuickJoin(e: React.FormEvent) {
     e.preventDefault();
+    playSfx('click');
     const cleaned = quickCode
       .toUpperCase()
       .replace(/[^A-Z]/g, '')
@@ -19,7 +23,10 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
   }
 
   return (
-    <div className="arcade-backdrop min-h-[100dvh] flex flex-col items-center justify-center px-4 py-10 safe-bottom">
+    <div className="arcade-backdrop min-h-[100dvh] flex flex-col items-center justify-center px-4 py-10 safe-bottom relative">
+      <div className="absolute top-4 right-4 z-20">
+        <AudioControls />
+      </div>
       <main className="w-full max-w-3xl flex flex-col items-center text-center">
         <Logo size="lg" stacked />
 
@@ -51,7 +58,10 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
             <button
               id="landing-host-btn"
               type="button"
-              onClick={() => onNavigate('/host')}
+              onClick={() => {
+                playSfx('click');
+                onNavigate('/host');
+              }}
               className="btn-tactile btn-primary-gold w-full rounded-2xl py-3.5 text-base mt-6"
             >
               HOST A ROOM →
