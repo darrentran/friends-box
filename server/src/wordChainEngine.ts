@@ -72,13 +72,14 @@ export class WordChainGame {
   private currentSubmissions: InternalSubmission[] = [];
   private lastRoundSummary: WordChainRoundSummary | null = null;
   private winnerIds: string[] = [];
-  private readonly soloMode: boolean;
+  private soloMode: boolean;
 
   private timer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
 
   constructor(initialPlayers: Player[], config: WordChainConfig = {}) {
-    this.maxLives = config.maxLives ?? DEFAULT_MAX_LIVES;
+    // At 10+ players, start with 2 hearts so matches resolve in ~7-9 punchy rounds instead of dragging 16+ rounds.
+    this.maxLives = config.maxLives ?? (initialPlayers.length >= 10 ? 2 : DEFAULT_MAX_LIVES);
     this.countdownMs = config.countdownMs ?? DEFAULT_COUNTDOWN_MS;
     this.resultMs = config.resultMs ?? DEFAULT_RESULT_MS;
     this.baseWordMs = config.baseWordMs ?? DEFAULT_BASE_WORD_MS;
@@ -135,24 +136,36 @@ export class WordChainGame {
     return min + Math.floor(this.rng() * (max - min + 1));
   }
 
+  private pendingNext: (() => void) | null = null;
+
   private clearTimer(): void {
     if (this.timer !== null) {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingNext = null;
   }
 
   private scheduleNext(delayMs: number, fn: () => void): void {
     this.clearTimer();
     if (this.disposed) return;
     if (delayMs <= 0) return;
+    this.pendingNext = fn;
     this.timer = setTimeout(() => {
       this.timer = null;
+      this.pendingNext = null;
       if (!this.disposed) {
         fn();
       }
     }, delayMs);
     this.timer.unref?.();
+  }
+
+  skipCurrentRound(): void {
+    if (this.disposed || !this.pendingNext) return;
+    const fn = this.pendingNext;
+    this.clearTimer();
+    fn();
   }
 
   dispose(): void {
@@ -194,6 +207,9 @@ export class WordChainGame {
             fastestMs: null,
           });
         }
+      }
+      if (this.players.size > 1) {
+        this.soloMode = false;
       }
     }
 
@@ -550,10 +566,20 @@ export class WordChainGame {
         lossReasons[p.playerId] = 'timeout';
       }
     } else if (!this.soloMode && alive.length >= 2 && this.currentSubmissions.length >= 2) {
-      // Simultaneous rush rule: everyone answered in time, so the slowest player loses a life!
-      const slowest = this.currentSubmissions[this.currentSubmissions.length - 1];
-      lostLifeIds.push(slowest.playerId);
-      lossReasons[slowest.playerId] = 'slowest';
+      // Simultaneous rush rule: everyone answered in time, so the slowest player(s) lose a life!
+      // Scale elimination count for large lobbies (6–9 alive: bottom 2; 10+ alive: bottom 3) so 16p matches stay punchy.
+      const penaltyCount =
+        alive.length >= 10
+          ? Math.min(3, this.currentSubmissions.length - 1)
+          : alive.length >= 6
+            ? Math.min(2, this.currentSubmissions.length - 1)
+            : 1;
+      for (let i = 0; i < penaltyCount; i++) {
+        const slowest = this.currentSubmissions[this.currentSubmissions.length - 1 - i];
+        if (!slowest) break;
+        lostLifeIds.push(slowest.playerId);
+        lossReasons[slowest.playerId] = 'slowest';
+      }
     }
 
     // Apply life deductions

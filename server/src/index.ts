@@ -11,6 +11,7 @@ import type {
   ServerToClientEvents,
 } from '@friends-box/shared';
 import { RoomManager } from './roomManager.js';
+import { prewarmSongBlitzPreviews } from './songBlitzEngine.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -32,7 +33,7 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
 });
 
 const rooms = new RoomManager(Math.random, (code) => {
-  broadcastState(code);
+  scheduleBroadcastState(code);
 });
 
 function getLocalLanAddress(): string | null {
@@ -72,6 +73,10 @@ app.get('/api/poke-price/status', (_req, res) => {
   res.json({ ok: true, ...rooms.pokeCatalog.getStatus() });
 });
 
+app.get('/api/hall-of-fame', (_req, res) => {
+  res.json({ ok: true, data: rooms.hallOfFame.getSnapshot() });
+});
+
 app.get('/api/poke-price/lookup', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q : '';
   const rawKind = typeof req.query.kind === 'string' ? req.query.kind : undefined;
@@ -90,14 +95,54 @@ app.get('/api/poke-price/lookup', async (req, res) => {
   res.json({ ok: true, item });
 });
 
+const BROADCAST_COALESCE_MS = 35;
+const lastBroadcastAt = new Map<string, number>();
+const pendingBroadcastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
 function broadcastState(code: string): void {
+  const existing = pendingBroadcastTimers.get(code);
+  if (existing) {
+    clearTimeout(existing);
+    pendingBroadcastTimers.delete(code);
+  }
   const state = rooms.getRoomState(code);
   if (state) {
+    lastBroadcastAt.set(code, Date.now());
     io.to(code).emit('room:state', state);
     for (const { socketId, payload } of rooms.getPrivateStateDeliveries(code)) {
       io.to(socketId).emit('minigame:private', payload);
     }
+  } else {
+    lastBroadcastAt.delete(code);
   }
+}
+
+/**
+ * Leading + trailing broadcast coalescer: emits immediately if idle,
+ * and collapses rapid 16-player simultaneous action bursts into a single trailing flush.
+ */
+function scheduleBroadcastState(code: string): void {
+  const room = rooms.getRoomState(code);
+  // Sequential turn-based Poker needs immediate turn-handoff delivery (never bursts 16 simultaneous submits)
+  if (!room || room.activeMinigameId === 'poker') {
+    broadcastState(code);
+    return;
+  }
+  const now = Date.now();
+  const last = lastBroadcastAt.get(code) ?? 0;
+  const elapsed = now - last;
+  if (elapsed >= BROADCAST_COALESCE_MS && !pendingBroadcastTimers.has(code)) {
+    broadcastState(code);
+    return;
+  }
+  if (pendingBroadcastTimers.has(code)) return;
+  const delay = Math.max(8, BROADCAST_COALESCE_MS - elapsed);
+  const timer = setTimeout(() => {
+    pendingBroadcastTimers.delete(code);
+    broadcastState(code);
+  }, delay);
+  timer.unref?.();
+  pendingBroadcastTimers.set(code, timer);
 }
 
 io.on('connection', (socket) => {
@@ -146,6 +191,36 @@ io.on('connection', (socket) => {
       return;
     }
     const result = rooms.setGameMode(binding.code, mode);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('host:update_settings', (patch, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'host') {
+      ack?.({ ok: false, error: 'Only the host can update room settings.' });
+      return;
+    }
+    const result = rooms.updateSettings(binding.code, patch ?? {});
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('host:skip_round', (ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'host') {
+      ack?.({ ok: false, error: 'Only the host can skip the active round.' });
+      return;
+    }
+    const result = rooms.skipActiveRound(binding.code);
     if (!result.ok) {
       ack?.({ ok: false, error: result.error });
       return;
@@ -456,6 +531,48 @@ io.on('connection', (socket) => {
     ack?.({ ok: true, data: result.data });
   });
 
+  socket.on('word_chain:typing', ({ isTyping }) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) return;
+    io.to(binding.code).emit('word_chain:typing_state', {
+      playerId: binding.playerId,
+      isTyping: Boolean(isTyping),
+    });
+  });
+
+  socket.on('player:reaction', ({ emoji }, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'player' || !binding.playerId) {
+      ack?.({ ok: false, error: 'Join a lobby to react.' });
+      return;
+    }
+    const player = rooms.getPlayerInfo(binding.code, binding.playerId);
+    if (!player) {
+      ack?.({ ok: false, error: 'Player not found.' });
+      return;
+    }
+    const allowed = new Set([
+      'fire',
+      'laugh',
+      'dead',
+      'clap',
+      'mindblown',
+      'money',
+      'crown',
+      'sus',
+    ]);
+    const safeEmoji = allowed.has(emoji) ? emoji : 'fire';
+    io.to(binding.code).emit('room:reaction', {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      emoji: safeEmoji,
+      playerId: player.id,
+      playerName: player.name,
+      avatarId: player.avatarId,
+      timestamp: Date.now(),
+    });
+    ack?.({ ok: true, data: {} });
+  });
+
   socket.on('word_chain:play_again', (ack) => {
     const binding = rooms.getBinding(socket.id);
     if (!binding) {
@@ -592,6 +709,32 @@ io.on('connection', (socket) => {
     ack?.({ ok: true, data: {} });
   });
 
+  socket.on('edmonton_tap:set_pack', ({ pack }, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding) {
+      ack?.({ ok: false, error: 'Not connected to a room.' });
+      return;
+    }
+    if (
+      binding.role === 'player' &&
+      (!binding.playerId || !rooms.isVip(binding.code, binding.playerId))
+    ) {
+      ack?.({ ok: false, error: 'Only the host or VIP can switch packs.' });
+      return;
+    }
+    const safePack =
+      pack === 'friends' || pack === 'food' || pack === 'landmarks' || pack === 'global'
+        ? pack
+        : 'all';
+    const result = rooms.restartEdmontonTap(binding.code, safePack);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
   socket.on('edmonton_tap:play_again', (ack) => {
     const binding = rooms.getBinding(socket.id);
     if (!binding) {
@@ -695,6 +838,7 @@ httpServer.listen(PORT, () => {
   if (lan) {
     console.log(`[friends-box] LAN address: http://${lan}:${PORT}`);
   }
-  // Pre-warm live TCGCSV Pokémon catalog in the background
+  // Pre-warm live TCGCSV Pokémon catalog & Song Blitz previews in the background
   rooms.pokeCatalog.refreshInBackground();
+  prewarmSongBlitzPreviews();
 });

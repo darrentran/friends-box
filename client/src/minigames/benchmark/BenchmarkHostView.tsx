@@ -59,6 +59,7 @@ export function BenchmarkHostView({
   const meta = MINIGAME_MAP[game.kind];
   const countdownSec = Math.max(1, Math.ceil(remainingMs / 1000));
   const timerSec = Math.ceil(remainingMs / 1000);
+  const isDense = game.players.length > 8;
   const isReactionGreen =
     game.kind === 'reaction-time' &&
     game.phase === 'playing' &&
@@ -219,11 +220,19 @@ export function BenchmarkHostView({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div
+              className={`grid ${
+                isDense
+                  ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2'
+                  : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5'
+              }`}
+            >
               {game.reaction.results.map((r, idx) => (
                 <div
                   key={r.playerId}
-                  className={`rounded-2xl p-3 border flex items-center justify-between gap-3 animate-pop-in ${
+                  className={`rounded-2xl border flex items-center justify-between gap-2 animate-pop-in ${
+                    isDense ? 'p-2' : 'p-3'
+                  } ${
                     r.reactionMs !== null && idx === 0
                       ? 'bg-[#2CEAA3]/14 border-[#2CEAA3]/55'
                       : r.falseStart || r.timedOut
@@ -231,14 +240,18 @@ export function BenchmarkHostView({
                         : 'bg-[#171430]/90 border-white/10'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <AvatarArt avatarId={r.avatarId} size={36} className="rounded-xl shrink-0" />
-                    <span className="text-sm font-bold text-white truncate">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AvatarArt
+                      avatarId={r.avatarId}
+                      size={isDense ? 28 : 36}
+                      className="rounded-xl shrink-0"
+                    />
+                    <span className={`font-bold text-white truncate ${isDense ? 'text-xs' : 'text-sm'}`}>
                       {r.playerName}
                     </span>
                   </div>
                   <span
-                    className={`font-display text-lg shrink-0 ${
+                    className={`font-display shrink-0 ${isDense ? 'text-sm' : 'text-lg'} ${
                       r.falseStart || r.timedOut
                         ? 'text-[#FF85A6]'
                         : idx === 0
@@ -257,7 +270,7 @@ export function BenchmarkHostView({
             </div>
           </div>
 
-          <LeaderboardGrid gameKind={game.kind} players={game.players} />
+          {!isDense && <LeaderboardGrid gameKind={game.kind} players={game.players} />}
         </div>
       ) : game.phase === 'playing' && game.kind === 'typing-test' ? (
         /* Typing Sprint Live Race Stage */
@@ -288,37 +301,51 @@ export function BenchmarkHostView({
             )}
 
             {/* Live Racer Lanes */}
-            <div className="flex flex-col gap-2.5">
+            <div
+              className={
+                isDense
+                  ? 'grid grid-cols-1 lg:grid-cols-2 gap-2'
+                  : 'flex flex-col gap-2.5'
+              }
+            >
               {game.players.map((p, idx) => (
                 <div
                   key={p.playerId}
-                  className="rounded-2xl bg-[#181432] border border-white/10 p-3 flex flex-col gap-2"
+                  className={`rounded-2xl bg-[#181432] border border-white/10 flex flex-col ${
+                    isDense ? 'p-2 gap-1.5' : 'p-3 gap-2'
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="font-display text-sm text-[#9A93C2] w-6">
+                    <div className={`flex items-center min-w-0 ${isDense ? 'gap-2' : 'gap-2.5'}`}>
+                      <span className={`font-display text-[#9A93C2] shrink-0 ${isDense ? 'text-xs w-5' : 'text-sm w-6'}`}>
                         #{idx + 1}
                       </span>
-                      <AvatarArt avatarId={p.avatarId} size={30} className="rounded-lg shrink-0" />
-                      <span className="text-sm font-bold text-white truncate">{p.name}</span>
+                      <AvatarArt
+                        avatarId={p.avatarId}
+                        size={isDense ? 24 : 30}
+                        className="rounded-lg shrink-0"
+                      />
+                      <span className={`font-bold text-white truncate ${isDense ? 'text-xs' : 'text-sm'}`}>
+                        {p.name}
+                      </span>
                       {p.finished && (
-                        <span className="rounded-full bg-[#2CEAA3] text-[#0D211B] px-2 py-0.5 text-[10px] font-extrabold">
+                        <span className="rounded-full bg-[#2CEAA3] text-[#0D211B] px-1.5 py-0.5 text-[9px] font-extrabold shrink-0">
                           DONE ✓
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
                       {p.typingAccuracy !== null && (
-                        <span className="text-xs font-bold text-[#9CD1FF]">
-                          {p.typingAccuracy}% acc
+                        <span className={`font-bold text-[#9CD1FF] ${isDense ? 'text-[10px]' : 'text-xs'}`}>
+                          {p.typingAccuracy}%
                         </span>
                       )}
-                      <span className="font-display text-lg text-[#FFC947] tabular-nums">
+                      <span className={`font-display text-[#FFC947] tabular-nums ${isDense ? 'text-sm' : 'text-lg'}`}>
                         {p.bestMetric ?? 0} WPM
                       </span>
                     </div>
                   </div>
-                  <div className="h-2.5 w-full rounded-full bg-black/40 overflow-hidden">
+                  <div className={`w-full rounded-full bg-black/40 overflow-hidden ${isDense ? 'h-2' : 'h-2.5'}`}>
                     <div
                       className="h-full rounded-full transition-all duration-200"
                       style={{
@@ -397,13 +424,20 @@ export function BenchmarkHostView({
             {winners.length === 1
               ? `${winners[0].name} Wins!`
               : winners.length > 1
-                ? `Tie Champions: ${winners.map((w) => w.name).join(' & ')}!`
+                ? `Tie Champions: ${
+                    winners.length > 3
+                      ? `${winners
+                          .slice(0, 3)
+                          .map((w) => w.name)
+                          .join(', ')} +${winners.length - 3} more`
+                      : winners.map((w) => w.name).join(' & ')
+                  }!`
                 : 'Match Complete!'}
           </h1>
 
           {winners.length > 0 && (
             <div className="flex flex-wrap items-center justify-center gap-4">
-              {winners.map((w) => (
+              {winners.slice(0, 6).map((w) => (
                 <div
                   key={w.playerId}
                   className="flex flex-col items-center gap-1.5 animate-pop-in"
@@ -425,26 +459,40 @@ export function BenchmarkHostView({
           )}
 
           {/* Full Standings */}
-          <div className="w-full max-w-3xl grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left mt-1">
+          <div
+            className={
+              isDense
+                ? 'w-full grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 text-left mt-1'
+                : 'w-full max-w-3xl grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left mt-1'
+            }
+          >
             {game.players.map((p, idx) => (
               <div
                 key={p.playerId}
-                className="rounded-2xl bg-[#16132E]/90 border border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-2"
+                className={`rounded-2xl bg-[#16132E]/90 border border-white/10 flex items-center justify-between gap-2 ${
+                  isDense ? 'px-2.5 py-2' : 'px-3.5 py-2.5'
+                }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="font-display text-sm text-[#9A93C2] w-6">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`font-display text-[#9A93C2] shrink-0 ${isDense ? 'text-xs w-5' : 'text-sm w-6'}`}>
                     #{idx + 1}
                   </span>
-                  <AvatarArt avatarId={p.avatarId} size={34} className="rounded-lg shrink-0" />
+                  <AvatarArt
+                    avatarId={p.avatarId}
+                    size={isDense ? 28 : 34}
+                    className="rounded-lg shrink-0"
+                  />
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-white truncate">{p.name}</div>
-                    <div className="text-[11px] text-[#9A93C2] flex items-center gap-2">
-                      {p.secondaryMetric && <span>{p.secondaryMetric}</span>}
+                    <div className={`font-bold text-white truncate ${isDense ? 'text-xs' : 'text-sm'}`}>
+                      {p.name}
+                    </div>
+                    <div className="text-[10px] text-[#9A93C2] flex items-center gap-1.5 truncate">
+                      {p.secondaryMetric && <span className="truncate">{p.secondaryMetric}</span>}
                       {p.maxLives > 0 && <Hearts lives={p.lives} maxLives={p.maxLives} />}
                     </div>
                   </div>
                 </div>
-                <span className="font-display text-base text-[#FFC947] shrink-0">
+                <span className={`font-display text-[#FFC947] shrink-0 ${isDense ? 'text-sm' : 'text-base'}`}>
                   {formatMetricValue(game.kind, p)}
                 </span>
               </div>

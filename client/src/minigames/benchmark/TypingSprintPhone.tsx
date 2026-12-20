@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   evaluateTypingSubmission,
+  normalizeTypingInput,
   type BenchmarkState,
   type Player,
 } from '@friends-box/shared';
@@ -39,15 +40,17 @@ export function TypingSprintPhone({ game, me }: TypingSprintPhoneProps) {
   const elapsedMs = Math.max(1000, performance.now() - startedAtRef.current);
   const localStats = evaluateTypingSubmission(passage, typed, elapsedMs);
 
-  function handleChange(nextValue: string) {
+  function handleChange(rawValue: string) {
     if (isFinished) return;
+    const nextValue = normalizeTypingInput(rawValue);
     setTyped(nextValue);
 
     const nowPerf = performance.now();
     const elapsed = Math.max(1000, Math.round(nowPerf - startedAtRef.current));
-    const reachedEnd = nextValue.length >= passage.length;
+    const stats = evaluateTypingSubmission(passage, nextValue, elapsed);
+    const reachedEndClean = nextValue.length >= passage.length && stats.accuracy >= 85;
 
-    if (reachedEnd) {
+    if (reachedEndClean) {
       setDone(true);
       playSfx('correct');
       vibrate(30);

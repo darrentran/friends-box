@@ -217,6 +217,7 @@ export function PokePriceHostView({
   const countdownSec = Math.max(1, Math.ceil(remainingMs / 1000));
   const timerSec = Math.ceil(remainingMs / 1000);
   const reveal = game.lastReveal;
+  const isDense = game.players.length > 8;
 
   return (
     <div className="w-full max-w-6xl mx-auto flex flex-col gap-4 sm:gap-5 animate-pop-in">
@@ -362,7 +363,7 @@ export function PokePriceHostView({
                     Market Price ({game.currency})
                   </span>
                   <span className="font-display text-3xl sm:text-4xl text-[#FFCB05] tracking-wider">
-                    CA$???.??
+                    {game.currency === 'CAD' ? 'CA$' : '$'}???.??
                   </span>
                 </div>
 
@@ -382,11 +383,21 @@ export function PokePriceHostView({
           </div>
 
           {/* Live Player Clue Matrix */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div
+            className={`grid ${
+              isDense
+                ? 'grid-cols-2 lg:grid-cols-4 gap-2'
+                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5'
+            }`}
+          >
             {game.players.map((p: PokePricePlayerState) => (
               <div
                 key={p.playerId}
-                className={`rounded-2xl p-3 border flex items-center justify-between gap-3 transition-all ${
+                className={`rounded-2xl border transition-all ${
+                  isDense
+                    ? 'p-2.5 flex flex-col gap-1.5'
+                    : 'p-3 flex items-center justify-between gap-3'
+                } ${
                   p.solvedCurrentRound
                     ? 'bg-[#2CEAA3]/14 border-[#2CEAA3]/60'
                     : p.finishedCurrentRound
@@ -394,25 +405,44 @@ export function PokePriceHostView({
                       : 'arcade-card'
                 }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <AvatarArt avatarId={p.avatarId} size={36} className="rounded-xl shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-white truncate">{p.name}</div>
-                    <div className="text-[11px] font-bold text-[#FFC947] tabular-nums">
-                      {p.score.toLocaleString()} pts
+                <div className={`flex items-center justify-between gap-2 min-w-0 ${isDense ? 'w-full' : ''}`}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AvatarArt
+                      avatarId={p.avatarId}
+                      size={isDense ? 26 : 36}
+                      className="rounded-xl shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className={`font-bold text-white truncate ${isDense ? 'text-xs' : 'text-sm'}`}>
+                        {p.name}
+                      </div>
+                      <div className={`font-bold text-[#FFC947] tabular-nums ${isDense ? 'text-[10px]' : 'text-[11px]'}`}>
+                        {p.score.toLocaleString()} pts
+                      </div>
                     </div>
                   </div>
+                  {isDense && (
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider text-[#9A93C2] shrink-0">
+                      {p.solvedCurrentRound
+                        ? `✓ ${p.currentGuesses.length}/${game.maxGuesses}`
+                        : p.finishedCurrentRound
+                          ? 'OUT'
+                          : `${p.currentGuesses.length}/${game.maxGuesses}`}
+                    </span>
+                  )}
                 </div>
 
-                <div className="flex flex-col items-end gap-1 shrink-0">
+                <div className={`flex flex-col gap-1 shrink-0 ${isDense ? 'items-start' : 'items-end'}`}>
                   <ClueSlotsBar guesses={p.currentGuesses} maxGuesses={game.maxGuesses} />
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#9A93C2]">
-                    {p.solvedCurrentRound
-                      ? `SOLVED (${p.currentGuesses.length}/${game.maxGuesses})`
-                      : p.finishedCurrentRound
-                        ? 'OUT OF TRIES'
-                        : `${p.currentGuesses.length}/${game.maxGuesses} guesses`}
-                  </span>
+                  {!isDense && (
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#9A93C2]">
+                      {p.solvedCurrentRound
+                        ? `SOLVED (${p.currentGuesses.length}/${game.maxGuesses})`
+                        : p.finishedCurrentRound
+                          ? 'OUT OF TRIES'
+                          : `${p.currentGuesses.length}/${game.maxGuesses} guesses`}
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
@@ -453,37 +483,51 @@ export function PokePriceHostView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div
+            className={`grid ${
+              isDense
+                ? 'grid-cols-2 lg:grid-cols-4 gap-2'
+                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5'
+            }`}
+          >
             {[...game.players]
               .sort((a, b) => b.lastRoundPoints - a.lastRoundPoints)
               .map((p) => (
                 <div
                   key={p.playerId}
-                  className={`rounded-2xl p-3 border flex items-center justify-between gap-2.5 animate-pop-in ${
+                  className={`rounded-2xl border flex items-center justify-between gap-2 animate-pop-in ${
+                    isDense ? 'p-2' : 'p-3 gap-2.5'
+                  } ${
                     p.solvedCurrentRound
                       ? 'bg-[#2CEAA3]/14 border-[#2CEAA3]/55'
                       : 'bg-[#171430]/90 border-white/10'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <AvatarArt avatarId={p.avatarId} size={34} className="rounded-xl shrink-0" />
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AvatarArt
+                      avatarId={p.avatarId}
+                      size={isDense ? 26 : 34}
+                      className="rounded-xl shrink-0"
+                    />
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-white truncate">{p.name}</div>
-                      <div className="text-[11px] font-semibold text-[#B9B4D9]">
+                      <div className={`font-bold text-white truncate ${isDense ? 'text-xs' : 'text-sm'}`}>
+                        {p.name}
+                      </div>
+                      <div className={`font-semibold text-[#B9B4D9] truncate ${isDense ? 'text-[10px]' : 'text-[11px]'}`}>
                         {p.solvedCurrentRound
-                          ? `Bullseye in ${p.currentGuesses.length}/${game.maxGuesses}!`
+                          ? `Bullseye (${p.currentGuesses.length}/${game.maxGuesses})`
                           : p.lastRoundClosestGuess !== null
-                            ? `Closest: ${formatCurrency(p.lastRoundClosestGuess, game.currency)}`
+                            ? `${formatCurrency(p.lastRoundClosestGuess, game.currency)}`
                             : 'No guess'}
                       </div>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="font-display text-base text-[#2CEAA3]">
+                    <div className={`font-display text-[#2CEAA3] ${isDense ? 'text-sm' : 'text-base'}`}>
                       +{p.lastRoundPoints}
                     </div>
-                    <div className="text-[11px] font-bold text-[#FFC947]">
-                      {p.score.toLocaleString()} total
+                    <div className={`font-bold text-[#FFC947] ${isDense ? 'text-[10px]' : 'text-[11px]'}`}>
+                      {p.score.toLocaleString()}
                     </div>
                   </div>
                 </div>
@@ -507,13 +551,20 @@ export function PokePriceHostView({
             {winners.length === 1
               ? `${winners[0].name} Knows the Market!`
               : winners.length > 1
-                ? `Tie Champions: ${winners.map((w) => w.name).join(' & ')}!`
+                ? `Tie Champions: ${
+                    winners.length > 3
+                      ? `${winners
+                          .slice(0, 3)
+                          .map((w) => w.name)
+                          .join(', ')} +${winners.length - 3} more`
+                      : winners.map((w) => w.name).join(' & ')
+                  }!`
                 : 'Match Complete!'}
           </h1>
 
           {winners.length > 0 && (
             <div className="flex flex-wrap items-center justify-center gap-4">
-              {winners.map((w) => (
+              {winners.slice(0, 6).map((w) => (
                 <div
                   key={w.playerId}
                   className="flex flex-col items-center gap-1.5 animate-pop-in"
@@ -532,23 +583,39 @@ export function PokePriceHostView({
             </div>
           )}
 
-          <div className="w-full max-w-2xl grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left mt-1">
+          <div
+            className={
+              isDense
+                ? 'w-full grid grid-cols-2 lg:grid-cols-4 gap-2 text-left mt-1'
+                : 'w-full max-w-2xl grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left mt-1'
+            }
+          >
             {game.players.map((p, idx) => (
               <div
                 key={p.playerId}
-                className="rounded-2xl bg-[#16132E]/90 border border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-2"
+                className={`rounded-2xl bg-[#16132E]/90 border border-white/10 flex items-center justify-between gap-2 ${
+                  isDense ? 'px-2.5 py-2' : 'px-3.5 py-2.5'
+                }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="font-display text-sm text-[#9A93C2] w-6">#{idx + 1}</span>
-                  <AvatarArt avatarId={p.avatarId} size={32} className="rounded-lg shrink-0" />
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`font-display text-[#9A93C2] shrink-0 ${isDense ? 'text-xs w-5' : 'text-sm w-6'}`}>
+                    #{idx + 1}
+                  </span>
+                  <AvatarArt
+                    avatarId={p.avatarId}
+                    size={isDense ? 26 : 32}
+                    className="rounded-lg shrink-0"
+                  />
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-white truncate">{p.name}</div>
-                    <div className="text-[11px] text-[#9A93C2]">
+                    <div className={`font-bold text-white truncate ${isDense ? 'text-xs' : 'text-sm'}`}>
+                      {p.name}
+                    </div>
+                    <div className="text-[10px] text-[#9A93C2] truncate">
                       {p.itemsSolved}/{game.totalRounds} solved
                     </div>
                   </div>
                 </div>
-                <span className="font-display text-base text-[#FFC947] shrink-0">
+                <span className={`font-display text-[#FFC947] shrink-0 ${isDense ? 'text-sm' : 'text-base'}`}>
                   {p.score.toLocaleString()}
                 </span>
               </div>
@@ -781,7 +848,7 @@ export function PokePricePlayerView({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase shrink-0 ${
                       game.currentItem.kind === 'sealed'
                         ? 'bg-[#FFCB05]/20 text-[#FFE066]'
                         : 'bg-[#58C4FF]/20 text-[#9CD1FF]'
@@ -861,6 +928,15 @@ export function PokePricePlayerView({
                   </div>
                 )}
 
+                {myClues.length >= 3 && game.currentItem && (
+                  <div className="rounded-xl bg-[#FFCB05]/15 border border-[#FFCB05]/45 px-3 py-1.5 text-center text-[11px] font-bold text-[#FFE88A] animate-pop-in">
+                    💡 Guess #{myClues.length + 1} Price Tier Clue:{' '}
+                    <strong className="text-white">
+                      {game.currentItem.priceBracketHint ?? game.currentItem.era}
+                    </strong>
+                  </div>
+                )}
+
                 <div key={shakeKey} className={`relative ${error ? 'animate-shake' : ''}`}>
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-display text-lg text-[#FFCB05]">
                     {game.currency === 'CAD' ? 'CA$' : '$'}
@@ -874,7 +950,11 @@ export function PokePricePlayerView({
                     enterKeyHint="send"
                     value={input}
                     onChange={(e) => {
-                      setInput(e.target.value.replace(/[^0-9.]/g, ''));
+                      const cleaned = e.target.value.replace(/[^0-9.]/g, '');
+                      const parts = cleaned.split('.');
+                      const singleDecimal =
+                        parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned;
+                      setInput(singleDecimal);
                       if (error) setError(null);
                     }}
                     placeholder="0.00"

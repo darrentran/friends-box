@@ -31,6 +31,80 @@ const RANDOM_PROMPTS: readonly string[] = [
   'A grandma riding a monster truck',
   'A ninja making pancakes',
   'A shark at a dentist appointment',
+  'A capybara soaking in a hot pot',
+  'A squirrel operating a forklift',
+  'Darth Vader struggling with IKEA furniture',
+  'A bear trying to hail an Uber',
+  'A ghost failing a CAPTCHA test',
+  'An octopus playing four guitars at once',
+  'A dog winning a poker tournament',
+  'A moose ordering iced coffee',
+  'A medieval knight on a Lime scooter',
+  'A vampire scared of garlic bread',
+  'A flamingo stuck in a snowstorm',
+  'Two goldfish piloting a submarine',
+  'A sloth winning a marathon',
+  'A skeleton drinking milk to get stronger',
+  'A yeti working as a barista',
+  'An alien trying bubble tea for the first time',
+  'A duck giving a TED Talk',
+  'A giraffe trying to take a selfie',
+  'A pirate searching for the Wi-Fi router',
+  'A cactus asking for a hug',
+  'A robot crying over a sad movie',
+  'A kangaroo boxing a vending machine',
+  'A crab pinching a DJ turntable',
+  'A pigeon driving a city bus',
+  'A unicorn parallel parking a minivan',
+  'A gorilla knitting a tiny sweater',
+  'A mermaid shopping for sneakers',
+  'A ninja sneaking past a squeaky floorboard',
+  'A walrus doing hot yoga',
+  'A toaster launching into outer space',
+  'A raccoon running for mayor',
+  'A llama spitting out spicy ramen',
+  'A wizard accidentally turning his phone into a frog',
+  'A shark trying to ride a skateboard',
+  'A penguin melting in a sauna',
+  'A T-Rex struggling to clap at a concert',
+  'A bee delivering an Amazon package',
+  'A cat knocking the Earth off a table',
+  'A hamster powering a gaming PC',
+  'A snowman sunbathing on a beach',
+  'A frog wearing noise-canceling headphones',
+  'A grandma clutching a 1v5 in Valorant',
+  'A goose stealing someone’s car keys',
+  'A bear hibernating inside a Costco',
+  'A dragon roasting marshmallows',
+  'A clown parallel parking a tiny car',
+  'A chef wrestling a giant spaghetti noodle',
+  'A monkey trading stocks on his phone',
+  'A turtle speeding past a Ferrari',
+  'A koala hanging onto a ceiling fan',
+  'A seagull stealing a whole pizza slice',
+  'A caveman discovering AirPods',
+  'A wizard losing a thumb war',
+  'A dog trying to explain taxes to a cat',
+  'A beaver building a skyscraper',
+  'A hippo doing a cannonball in a kiddie pool',
+  'A skeleton playing the xylophone on its ribs',
+  'A moose stuck in a revolving door',
+  'An owl drinking triple-shot espresso',
+  'A hedgehog playing balloon volleyball',
+  'A polar bear eating shaved ice',
+  'A ninja failing at quiet midnight snacks',
+  'A lobster escaping a grocery tank',
+  'A flamingo balancing on a bowling ball',
+  'A frog serenading the moon with a banjo',
+  'A sloth working at a fast-food drive-thru',
+  'A dinosaur trying to use chopsticks',
+  'A cat DJ dropping the bass too hard',
+  'A pirate getting seasick on a swan boat',
+  'A knight jousting on a shopping cart',
+  'A raccoon chef making five-star sushi',
+  'A penguin skydiving without a parachute',
+  'A ghost trying to blow out birthday candles',
+  'Two squirrels negotiating a peanut heist',
 ];
 
 interface InternalBook {
@@ -47,6 +121,7 @@ export class GarticPhoneGame implements ManagedMinigameEngine {
   private readonly rng: () => number;
   private readonly now: () => number;
   private readonly onStateChange?: () => void;
+  private readonly timerMultiplier: number;
   private readonly players = new Map<string, GarticPlayerState>();
   private readonly playerOrder: string[] = [];
   private readonly books: InternalBook[] = [];
@@ -60,12 +135,14 @@ export class GarticPhoneGame implements ManagedMinigameEngine {
   private phaseDurationMs = 0;
   private winnerIds: string[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private pendingNext: (() => void) | null = null;
   private disposed = false;
 
   constructor(players: Player[], options: EngineCallbacks = {}) {
     this.rng = options.rng ?? Math.random;
     this.now = options.now ?? Date.now;
     this.onStateChange = options.onStateChange;
+    this.timerMultiplier = options.timerMultiplier ?? 1;
 
     for (const p of players) {
       this.players.set(p.id, {
@@ -96,6 +173,7 @@ export class GarticPhoneGame implements ManagedMinigameEngine {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingNext = null;
   }
 
   private schedule(ms: number, fn: () => void): void {
@@ -104,10 +182,29 @@ export class GarticPhoneGame implements ManagedMinigameEngine {
     this.phaseStartedAt = now;
     this.phaseDurationMs = ms;
     this.phaseEndsAt = now + ms;
+    this.pendingNext = fn;
     this.timer = setTimeout(() => {
       if (this.disposed) return;
-      fn();
+      const next = this.pendingNext;
+      this.pendingNext = null;
+      next?.();
     }, ms);
+  }
+
+  skipRound(): void {
+    if (this.disposed || this.phase === 'game_over') return;
+    if (this.phase === 'reveal') {
+      if (this.revealBookIndex + 1 < this.books.length) {
+        this.revealBookIndex += 1;
+        this.emit();
+      } else {
+        this.finishGame();
+      }
+      return;
+    }
+    const next = this.pendingNext;
+    this.clearTimer();
+    next?.();
   }
 
   private emit(): void {
@@ -126,7 +223,7 @@ export class GarticPhoneGame implements ManagedMinigameEngine {
       const pl = this.players.get(pid);
       if (pl) pl.submittedCurrentPhase = false;
     });
-    this.schedule(32_000, () => this.finishWritePhase());
+    this.schedule(Math.round(32_000 * this.timerMultiplier), () => this.finishWritePhase());
     this.emit();
   }
 
@@ -159,7 +256,7 @@ export class GarticPhoneGame implements ManagedMinigameEngine {
       const pl = this.players.get(pid);
       if (pl) pl.submittedCurrentPhase = false;
     });
-    this.schedule(55_000, () => this.finishDrawPhase());
+    this.schedule(Math.round(55_000 * this.timerMultiplier), () => this.finishDrawPhase());
     this.emit();
   }
 
@@ -195,7 +292,7 @@ export class GarticPhoneGame implements ManagedMinigameEngine {
       const pl = this.players.get(pid);
       if (pl) pl.submittedCurrentPhase = false;
     });
-    this.schedule(32_000, () => this.finishGuessPhase());
+    this.schedule(Math.round(32_000 * this.timerMultiplier), () => this.finishGuessPhase());
     this.emit();
   }
 
@@ -278,12 +375,14 @@ export class GarticPhoneGame implements ManagedMinigameEngine {
           }
         }
       }
-      if (points.length === 0) continue;
+      const isFill = Boolean(rec.isFill);
+      if (points.length === 0 && !isFill) continue;
       out.push({
         id: typeof rec.id === 'string' ? rec.id : `s-${out.length}`,
         color: typeof rec.color === 'string' ? rec.color.slice(0, 24) : '#18181B',
         size: Math.max(2, Math.min(28, Number(rec.size ?? 6))),
-        points,
+        points: isFill ? [] : points,
+        ...(isFill ? { isFill: true } : {}),
       });
     }
     return out;
@@ -295,7 +394,12 @@ export class GarticPhoneGame implements ManagedMinigameEngine {
     action: string,
     data?: Record<string, unknown>
   ): { ok: true; data?: Record<string, unknown> } | { ok: false; error: string } {
-    if (action === 'next_book' || action === 'prev_book' || action === 'finish_reveal') {
+    if (
+      action === 'next_book' ||
+      action === 'prev_book' ||
+      action === 'jump_book' ||
+      action === 'finish_reveal'
+    ) {
       if (!isHostOrVip) return { ok: false, error: 'Only Host or VIP can navigate the reveal.' };
       if (this.phase !== 'reveal') return { ok: false, error: 'Not in reveal slideshow.' };
       if (action === 'next_book') {
@@ -308,6 +412,12 @@ export class GarticPhoneGame implements ManagedMinigameEngine {
       } else if (action === 'prev_book') {
         this.revealBookIndex = Math.max(0, this.revealBookIndex - 1);
         this.emit();
+      } else if (action === 'jump_book') {
+        const idx = Number(data?.index);
+        if (Number.isInteger(idx) && idx >= 0 && idx < this.books.length) {
+          this.revealBookIndex = idx;
+          this.emit();
+        }
       } else {
         this.finishGame();
       }
@@ -317,6 +427,10 @@ export class GarticPhoneGame implements ManagedMinigameEngine {
     if (!playerId) return { ok: false, error: 'Player required.' };
     const player = this.players.get(playerId);
     if (!player) return { ok: false, error: 'Player not in match.' };
+
+    if (action === 'random_prompt') {
+      return { ok: true, data: { text: this.pickRandomPrompt() } };
+    }
 
     if (action === 'submit_prompt') {
       if (this.phase !== 'write') return { ok: false, error: 'Write phase ended.' };
@@ -454,17 +568,23 @@ export class GarticPhoneGame implements ManagedMinigameEngine {
   getState(): GarticPhoneState {
     const showBooks = this.phase === 'reveal' || this.phase === 'game_over';
     const publicBooks: GarticBookPublic[] = showBooks
-      ? this.books.map((b) => ({
-          bookId: b.bookId,
-          ownerId: b.ownerId,
-          ownerName: b.ownerName,
-          ownerAvatarId: b.ownerAvatarId,
-          steps: b.steps.map((s) => ({
-            ...s,
-            strokes: s.strokes ? s.strokes.map((st) => ({ ...st, points: [...st.points] })) : undefined,
-          })),
-          votes: b.votes.size,
-        }))
+      ? this.books.map((b, idx) => {
+          const includeStrokes = this.phase === 'reveal' && idx === this.revealBookIndex;
+          return {
+            bookId: b.bookId,
+            ownerId: b.ownerId,
+            ownerName: b.ownerName,
+            ownerAvatarId: b.ownerAvatarId,
+            steps: b.steps.map((s) => ({
+              ...s,
+              strokes:
+                includeStrokes && s.strokes
+                  ? s.strokes.map((st) => ({ ...st, points: [...st.points] }))
+                  : undefined,
+            })),
+            votes: b.votes.size,
+          };
+        })
       : [];
 
     return {

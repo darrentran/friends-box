@@ -8,6 +8,7 @@ import type { HostMinigameProps, PlayerMinigameProps } from './EmptyMinigameShel
 import { AvatarArt } from '../components/AvatarArt';
 import {
   HostGameTopBar,
+  PhoneTimerPill,
   emitMinigameAction,
   emitMinigamePlayAgain,
   useCountdownMs,
@@ -152,6 +153,17 @@ function PerceptleRadarChart({
     </svg>
   );
 }
+
+const TRACK_PIN_PALETTE = [
+  '#38BDF8',
+  '#FFC947',
+  '#F472B6',
+  '#A78BFA',
+  '#FB923C',
+  '#2DD4BF',
+  '#FACC15',
+  '#FB7185',
+];
 
 // ============================================================
 // EVENT 2: TRACK STAGE (Single launch, NO hint line, vanishes mid-flight!)
@@ -308,14 +320,73 @@ function TrackStage({
           </g>
         )}
 
-        {/* Host TV: all players' pins during reveal */}
+        {/* Host TV: all players' pins during reveal (color-coded + Top 3 labeled) */}
         {showReveal &&
-          otherGuesses?.map((g, i) => (
-            <g key={i}>
-              <line x1={g.x} y1={startY - 3.5} x2={g.x} y2={startY + 3.5} stroke="#38BDF8" strokeWidth="1" />
-              <circle cx={g.x} cy={startY} r="1.8" fill="#38BDF8" />
-            </g>
-          ))}
+          otherGuesses &&
+          (() => {
+            const ranked = otherGuesses
+              .map((g, idx) => ({
+                ...g,
+                color: TRACK_PIN_PALETTE[idx % TRACK_PIN_PALETTE.length],
+                err: Math.abs(g.x - targetX),
+              }))
+              .sort((a, b) => a.err - b.err)
+              .map((g, rank) => ({ ...g, rank }));
+            const rest = ranked.slice(3);
+            const top3 = ranked.slice(0, 3);
+            return (
+              <>
+                {rest.map((g, i) => (
+                  <g key={`rest-${i}`} opacity="0.82">
+                    <line
+                      x1={g.x}
+                      y1={startY - 2.8}
+                      x2={g.x}
+                      y2={startY + 2.8}
+                      stroke={g.color}
+                      strokeWidth="0.9"
+                    />
+                    <circle cx={g.x} cy={startY} r="1.5" fill={g.color} />
+                  </g>
+                ))}
+                {top3.map((g) => {
+                  const initials = g.name.trim().slice(0, 2).toUpperCase() || `#${g.rank + 1}`;
+                  const labelY = startY - 6.5 - g.rank * 5.6;
+                  return (
+                    <g key={`top-${g.rank}`}>
+                      <line
+                        x1={g.x}
+                        y1={labelY + 1.4}
+                        x2={g.x}
+                        y2={startY + 3.5}
+                        stroke={g.color}
+                        strokeWidth="1.1"
+                      />
+                      <circle
+                        cx={g.x}
+                        cy={startY}
+                        r="2.1"
+                        fill={g.color}
+                        stroke="#0D0F14"
+                        strokeWidth="0.6"
+                      />
+                      <text
+                        x={g.x}
+                        y={labelY}
+                        textAnchor="middle"
+                        fill={g.color}
+                        fontSize="3.8"
+                        fontWeight="bold"
+                        fontFamily="ui-monospace, SFMono-Regular, monospace"
+                      >
+                        {initials}
+                      </text>
+                    </g>
+                  );
+                })}
+              </>
+            );
+          })()}
       </svg>
     </div>
   );
@@ -388,7 +459,9 @@ function AngleStage({
           {showReveal
             ? `target ${targetDeg}° counterclockwise`
             : canDrag
-              ? 'drag the handle (wind past 360°!), release to lock'
+              ? targetDeg > 360
+                ? 'drag counterclockwise from 0° (wind past 360°!), release to lock'
+                : 'drag counterclockwise from 0°, release to lock'
               : 'locked in'}
         </div>
       </div>
@@ -402,11 +475,11 @@ function AngleStage({
           e.currentTarget.setPointerCapture(e.pointerId);
           draggingRef.current = true;
           const r = getPointerRad(e);
-          // Initialize unwrapped angle in [0, 360)
-          const initialDeg = ((r * 180) / Math.PI + 360) % 360;
+          // Always begin rotation cleanly at 0° (relative to grab point) so touching
+          // slightly below the horizontal handle never jumps to ~359° -> >360°!
           lastRadRef.current = r;
-          unwrappedRef.current = initialDeg;
-          setDragDeg(initialDeg);
+          unwrappedRef.current = 0;
+          setDragDeg(0);
           setHasDragged(true);
         }}
         onPointerMove={(e) => {
@@ -542,7 +615,7 @@ function AngleStage({
 }
 
 // ============================================================
-// EVENT 5: SPLIT STAGE (Press, slide, release to lock + Fraction Ruler Reveal!)
+// EVENT 5: SPLIT STAGE (Bidirectional + >1 Length Support + Fraction Ruler Reveal!)
 // ============================================================
 function SplitStage({
   round,
@@ -561,6 +634,9 @@ function SplitStage({
   const label = round.targetFractionLabel ?? '1/2';
   const num = round.targetFractionNum ?? 1;
   const den = round.targetFractionDen ?? 2;
+  const dir = round.targetSplitDirection ?? 'left';
+  const maxScale = round.splitMaxScale ?? (target > 1 ? 2.4 : 1);
+  const isExtended = maxScale > 1;
 
   const barRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
@@ -574,19 +650,43 @@ function SplitStage({
     setLiveFrac(null);
   }, [round.roundNumber]);
 
+  // Convert pointer X -> fraction in [0.02, maxScale - 0.02] measured from `dir` end!
   const computeFrac = (clientX: number) => {
     const rect = barRef.current!.getBoundingClientRect();
-    return Math.max(0.01, Math.min(0.99, (clientX - rect.left) / rect.width));
+    const rawPct = Math.max(0.005, Math.min(0.995, (clientX - rect.left) / rect.width));
+    const fromOriginPct = dir === 'left' ? rawPct : 1 - rawPct;
+    return Math.max(0.02, Math.min(maxScale - 0.02, fromOriginPct * maxScale));
+  };
+
+  // Convert fraction (0..maxScale) -> CSS left % (0..100)
+  const fracToLeftPct = (val: number) => {
+    const ratio = Math.max(0, Math.min(1, val / maxScale));
+    return dir === 'left' ? ratio * 100 : (1 - ratio) * 100;
   };
 
   const canInteract = interactive && lockedFraction === null && !showReveal;
   const shownFrac = lockedFraction !== null ? lockedFraction : liveFrac;
 
+  const unitWidthPct = (1 / maxScale) * 100;
+  const shownWidthPct = shownFrac !== null ? (Math.min(maxScale, shownFrac) / maxScale) * 100 : 0;
+  const shownLeftPct = shownFrac !== null ? fracToLeftPct(shownFrac) : 0;
+  const targetLeftPct = fracToLeftPct(target);
+
+  // Reveal ruler covers 1 whole bar when <=1, or 2 whole bars (aligned pixel-for-pixel!) when >1
+  const rulerUnits = isExtended ? 2 : 1;
+  const rulerWidthPct = (rulerUnits / maxScale) * 100;
+  const totalRulerCells = den * rulerUnits;
+
   return (
     <div className="w-full rounded-xl bg-[#0D0F14] border border-white/15 px-5 py-7 select-none font-mono flex flex-col gap-5">
       <div className="text-center">
         <div className="text-sm sm:text-base font-bold text-white">
-          <span className="text-[#38BDF8]">{label}</span> from the left end
+          <span className="text-[#38BDF8]">{label}</span>{' '}
+          {isExtended ? 'bar lengths ' : ''}
+          from the{' '}
+          <span className="text-[#FFC947]">
+            {dir === 'left' ? 'left end →' : '← right end'}
+          </span>
         </div>
         <div className="text-[11px] text-[#71717A] mt-1">
           {showReveal
@@ -595,11 +695,13 @@ function SplitStage({
               ? 'locked in'
               : pressing
                 ? 'release to lock'
-                : 'press, slide, release to lock'}
+                : isExtended
+                  ? 'extend past the solid 1× bar into open space, release to lock'
+                  : 'press, slide, release to lock'}
         </div>
       </div>
 
-      {/* Main Split Bar */}
+      {/* Main Split Bar (supports 1× or extended 2.4× open rail in either direction) */}
       <div
         ref={barRef}
         onPointerDown={(e) => {
@@ -623,40 +725,88 @@ function SplitStage({
           setPressing(false);
           onLockFraction?.(Math.round(currentRef.current * 1000) / 1000);
         }}
-        className={`relative w-full py-6 touch-none ${canInteract ? 'cursor-ew-resize' : ''}`}
+        className={`relative w-full py-8 touch-none ${canInteract ? 'cursor-ew-resize' : ''}`}
       >
-        {/* Base horizontal gray line + white end-cap ticks */}
-        <div className="relative w-full h-[3px] bg-[#52525B]">
-          <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[2px] h-5 bg-white" />
-          <div className="absolute right-0 top-1/2 -translate-y-1/2 w-[2px] h-5 bg-white" />
+        <div className="relative w-full h-[6px]">
+          {/* Solid 1× Reference Bar (clearly distinct physical rod of length 1) */}
+          <div
+            className="absolute top-1/2 -translate-y-1/2 h-[6px] rounded-full bg-[#D4D4D8]/85"
+            style={
+              dir === 'left'
+                ? { left: '0%', width: `${unitWidthPct}%` }
+                : { right: '0%', width: `${unitWidthPct}%` }
+            }
+          />
+
+          {/* Subtle "1 length" bracket label directly underneath the solid 1× bar when extended */}
+          {isExtended && (
+            <div
+              className="absolute top-5 text-center text-[10px] font-bold text-[#A1A1AA] pointer-events-none"
+              style={
+                dir === 'left'
+                  ? { left: '0%', width: `${unitWidthPct}%` }
+                  : { right: '0%', width: `${unitWidthPct}%` }
+              }
+            >
+              ◄ 1 bar ►
+            </div>
+          )}
+
+          {/* 0 Origin Anchor Cap (gold, vertically centered on bar!) */}
+          <div
+            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-[3px] h-6 bg-[#FFC947]"
+            style={{ left: dir === 'left' ? '0%' : '100%' }}
+          />
+          <span
+            className="absolute -top-6 -translate-x-1/2 text-[10px] font-extrabold text-[#FFC947] pointer-events-none"
+            style={{ left: dir === 'left' ? '0%' : '100%' }}
+          >
+            {dir === 'left' ? '0→' : '←0'}
+          </span>
+
+          {/* 1× Reference Bar End Cap (white, vertically centered on bar!) */}
+          <div
+            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-[2.5px] h-6 bg-white"
+            style={{ left: `${fracToLeftPct(1)}%` }}
+          />
+          <span
+            className="absolute -top-6 -translate-x-1/2 text-[10px] font-bold text-white/80 pointer-events-none"
+            style={{ left: `${fracToLeftPct(1)}%` }}
+          >
+            1
+          </span>
 
           {/* Cyan active span + vertical cyan marker */}
           {shownFrac !== null && (
             <>
               <div
-                className="absolute left-0 top-1/2 -translate-y-1/2 h-[5px] bg-[#38BDF8]"
-                style={{ width: `${shownFrac * 100}%` }}
+                className="absolute top-1/2 -translate-y-1/2 h-[6px] rounded-full bg-[#38BDF8]"
+                style={
+                  dir === 'left'
+                    ? { left: '0%', width: `${shownWidthPct}%` }
+                    : { right: '0%', width: `${shownWidthPct}%` }
+                }
               />
               <div
-                className="absolute top-1/2 -translate-y-1/2 w-[3px] h-7 bg-[#38BDF8] -translate-x-1/2"
-                style={{ left: `${shownFrac * 100}%` }}
+                className="absolute top-1/2 -translate-y-1/2 w-[3px] h-8 bg-[#38BDF8] -translate-x-1/2"
+                style={{ left: `${shownLeftPct}%` }}
               />
             </>
           )}
 
-          {/* Reveal: Emerald target vertical tick + error bracket */}
+          {/* Reveal: Emerald target vertical tick + error label */}
           {showReveal && (
             <>
               <div
-                className="absolute top-1/2 -translate-y-1/2 w-[3px] h-8 bg-[#34D399] -translate-x-1/2"
-                style={{ left: `${target * 100}%` }}
+                className="absolute top-1/2 -translate-y-1/2 w-[3px] h-9 bg-[#34D399] -translate-x-1/2"
+                style={{ left: `${targetLeftPct}%` }}
               />
               {shownFrac !== null && (
                 <div
-                  className="absolute -top-7 text-[10px] font-bold text-[#E4E4E7] -translate-x-1/2 whitespace-nowrap"
-                  style={{ left: `${((shownFrac + target) / 2) * 100}%` }}
+                  className="absolute top-5 text-[10px] font-bold text-[#34D399] -translate-x-1/2 whitespace-nowrap"
+                  style={{ left: `${targetLeftPct}%` }}
                 >
-                  {(Math.abs(shownFrac - target) * 100).toFixed(1)}%
+                  {label}
                 </div>
               )}
             </>
@@ -664,21 +814,38 @@ function SplitStage({
         </div>
       </div>
 
-      {/* Reveal: Secondary dimmed fraction ruler divided into `den` equal segments */}
+      {/* Reveal: Pixel-aligned fraction ruler anchored directly to the 1× bar! */}
       {showReveal && (
         <div className="flex flex-col gap-1.5">
-          <div className="grid w-full h-4 border border-white/15 rounded overflow-hidden" style={{ gridTemplateColumns: `repeat(${den}, 1fr)` }}>
-            {Array.from({ length: den }).map((_, idx) => (
-              <div
-                key={idx}
-                className={`border-r last:border-r-0 border-white/15 ${
-                  idx < num ? 'bg-[#34D399]/35' : 'bg-white/[0.03]'
-                }`}
-              />
-            ))}
+          <div className="relative w-full h-4">
+            <div
+              className="absolute top-0 bottom-0 grid border border-white/15 rounded overflow-hidden"
+              style={{
+                gridTemplateColumns: `repeat(${totalRulerCells}, 1fr)`,
+                width: `${rulerWidthPct}%`,
+                ...(dir === 'left' ? { left: '0%' } : { right: '0%' }),
+              }}
+            >
+              {Array.from({ length: totalRulerCells }).map((_, idx) => {
+                const distFromOrigin = dir === 'left' ? idx : totalRulerCells - 1 - idx;
+                const filled = distFromOrigin < num;
+                const isUnitBoundary = isExtended && idx === den - 1;
+                return (
+                  <div
+                    key={idx}
+                    className={`border-r last:border-r-0 ${
+                      isUnitBoundary ? 'border-r-2 border-white/80' : 'border-white/15'
+                    } ${filled ? 'bg-[#34D399]/40' : 'bg-white/[0.04]'}`}
+                  />
+                );
+              })}
+            </div>
           </div>
           <div className="text-center text-[11px] text-[#34D399] font-bold">
-            {label} ({Math.round(target * 1000) / 10}%)
+            Target: {label} ({Math.round(target * 1000) / 10}% of 1 bar from {dir})
+            {shownFrac !== null
+              ? ` • Your guess: ${(shownFrac * 100).toFixed(1)}%`
+              : ''}
           </div>
         </div>
       )}
@@ -759,6 +926,7 @@ export function PerceptleHostView({
 
   // Final Perceptle Score & Pentagon Radar Summary
   if (game.phase === 'game_over') {
+    const isDenseOver = game.players.length > 8;
     const winner = game.players[0];
     const winnerScores: Record<PerceptleTestKind, number> = {
       count: 0,
@@ -773,56 +941,104 @@ export function PerceptleHostView({
 
     return (
       <section className="w-full max-w-5xl mx-auto flex flex-col gap-4 animate-pop-in">
-        <div className="rounded-3xl bg-[#0D0F14] border border-white/15 p-6 sm:p-8 flex flex-col gap-6">
+        <div
+          className={`rounded-3xl bg-[#0D0F14] border border-white/15 flex flex-col ${
+            isDenseOver ? 'p-5 gap-4' : 'p-6 sm:p-8 gap-6'
+          }`}
+        >
           <div className="text-center">
             <div className="font-mono text-xs tracking-[0.28em] uppercase text-[#71717A]">
               PERCEPTLE · FINAL RESULTS
             </div>
             {winner && (
-              <div className="mt-2 flex items-baseline justify-center gap-3">
-                <span className="font-mono text-5xl sm:text-6xl font-black text-white">
+              <div className="mt-1.5 flex items-baseline justify-center gap-3">
+                <span
+                  className={`font-mono font-black text-white ${
+                    isDenseOver ? 'text-4xl sm:text-5xl' : 'text-5xl sm:text-6xl'
+                  }`}
+                >
                   {Math.round(winner.totalScore / 5)}
                 </span>
-                <span className="font-mono text-4xl sm:text-5xl font-black text-[#38BDF8]">
+                <span
+                  className={`font-mono font-black text-[#38BDF8] ${
+                    isDenseOver ? 'text-3xl sm:text-4xl' : 'text-4xl sm:text-5xl'
+                  }`}
+                >
                   {winner.grade}
                 </span>
               </div>
             )}
             <div className="text-sm font-bold text-[#34D399] mt-1">
-              🏆 {game.players.filter((p) => game.winnerIds.includes(p.playerId)).map((p) => p.name).join(' & ')} wins!
+              {(() => {
+                const winners = game.players.filter((p) => game.winnerIds.includes(p.playerId));
+                const winnerText =
+                  winners.length > 3
+                    ? `${winners
+                        .slice(0, 3)
+                        .map((w) => w.name)
+                        .join(', ')} +${winners.length - 3} more`
+                    : winners.map((w) => w.name).join(' & ');
+                return `🏆 ${winnerText} ${winners.length > 1 ? 'tie!' : 'wins!'}`;
+              })()}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-6 items-center">
-            <PerceptleRadarChart scores={winnerScores} size={220} />
+          <div
+            className={
+              isDenseOver
+                ? 'flex flex-col gap-4 items-center'
+                : 'grid grid-cols-1 md:grid-cols-[240px_1fr] gap-6 items-center'
+            }
+          >
+            <PerceptleRadarChart scores={winnerScores} size={isDenseOver ? 170 : 220} />
 
-            <div className="flex flex-col gap-2">
+            <div
+              className={
+                isDenseOver
+                  ? 'w-full grid grid-cols-2 lg:grid-cols-4 gap-2 max-h-[58vh] overflow-y-auto pr-0.5'
+                  : 'flex flex-col gap-2'
+              }
+            >
               {game.players.map((p, i) => {
                 const avg = Math.round(p.totalScore / 5);
                 return (
                   <div
                     key={p.playerId}
-                    className={`rounded-xl px-4 py-3 border font-mono flex items-center justify-between gap-3 ${
+                    className={`rounded-xl border font-mono flex items-center justify-between gap-2 ${
+                      isDenseOver ? 'px-2.5 py-2' : 'px-4 py-3 gap-3'
+                    } ${
                       game.winnerIds.includes(p.playerId)
                         ? 'bg-[#38BDF8]/10 border-[#38BDF8]/60'
                         : 'bg-white/[0.02] border-white/10'
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-sm font-bold text-[#71717A] w-5">#{i + 1}</span>
-                      <AvatarArt avatarId={p.avatarId} size={34} className="rounded-lg shrink-0" />
+                    <div className={`flex items-center min-w-0 ${isDenseOver ? 'gap-2' : 'gap-3'}`}>
+                      <span className={`font-bold text-[#71717A] shrink-0 ${isDenseOver ? 'text-xs w-5' : 'text-sm w-5'}`}>
+                        #{i + 1}
+                      </span>
+                      <AvatarArt
+                        avatarId={p.avatarId}
+                        size={isDenseOver ? 26 : 34}
+                        className="rounded-lg shrink-0"
+                      />
                       <div className="min-w-0">
-                        <div className="font-sans font-bold text-white truncate">{p.name}</div>
-                        <div className="text-[11px] text-[#A1A1AA] truncate">
+                        <div className={`font-sans font-bold text-white truncate ${isDenseOver ? 'text-xs' : 'text-sm'}`}>
+                          {p.name}
+                        </div>
+                        <div className="text-[10px] text-[#A1A1AA] truncate">
                           {p.roundResults
-                            .map((r) => `${EVENT_EMOJI[r.kind]} ${r.score}`)
-                            .join('  ')}
+                            .map((r) => `${EVENT_EMOJI[r.kind]}${r.score}`)
+                            .join(' ')}
                         </div>
                       </div>
                     </div>
-                    <div className="shrink-0 flex items-baseline gap-2">
-                      <span className="text-2xl font-bold text-white">{avg}</span>
-                      <span className="text-lg font-extrabold text-[#38BDF8]">{p.grade}</span>
+                    <div className="shrink-0 flex items-baseline gap-1">
+                      <span className={`font-bold text-white ${isDenseOver ? 'text-base' : 'text-2xl'}`}>
+                        {avg}
+                      </span>
+                      <span className={`font-extrabold text-[#38BDF8] ${isDenseOver ? 'text-xs' : 'text-lg'}`}>
+                        {p.grade}
+                      </span>
                     </div>
                   </div>
                 );
@@ -861,6 +1077,7 @@ export function PerceptleHostView({
   const round = game.currentRound;
   const secs = Math.ceil(remainingMs / 1000);
   const isReveal = game.phase === 'round_result';
+  const isDense = game.players.length > 8;
 
   return (
     <section className="w-full max-w-5xl mx-auto flex flex-col gap-4 animate-pop-in">
@@ -885,7 +1102,13 @@ export function PerceptleHostView({
       )}
 
       {(game.phase === 'playing' || isReveal) && round && (
-        <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-4">
+        <div
+          className={
+            isDense
+              ? 'flex flex-col gap-3'
+              : 'grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-4'
+          }
+        >
           <div className="rounded-2xl bg-[#0D0F14] border border-white/15 p-5 flex flex-col gap-3">
             <div className="flex items-center justify-between font-mono text-xs">
               <span className="uppercase tracking-[0.2em] text-[#A1A1AA]">
@@ -986,37 +1209,61 @@ export function PerceptleHostView({
             <div className="text-[11px] uppercase tracking-[0.18em] text-[#71717A]">
               Players ({game.players.filter((p) => p.submittedCurrentRound).length}/{game.players.length} locked)
             </div>
-            {game.players.map((p) => {
-              const latest = p.roundResults.find((r) => r.roundNumber === round.roundNumber);
-              return (
-                <div
-                  key={p.playerId}
-                  className="rounded-xl bg-white/[0.03] border border-white/10 px-3 py-2.5 flex items-center justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <AvatarArt avatarId={p.avatarId} size={32} className="rounded-lg shrink-0" />
-                    <div className="min-w-0">
-                      <div className="font-sans font-bold text-sm text-white truncate">{p.name}</div>
-                      <div className="text-[11px] text-[#A1A1AA] truncate">
-                        {isReveal && latest
-                          ? `${latest.score} pts · ${latest.errorText}`
-                          : p.submittedCurrentRound
-                            ? '✓ locked in'
-                            : 'testing…'}
+            <div
+              className={
+                isDense
+                  ? 'grid grid-cols-2 lg:grid-cols-4 gap-2 max-h-[58vh] overflow-y-auto pr-0.5'
+                  : 'flex flex-col gap-2.5'
+              }
+            >
+              {game.players.map((p) => {
+                const latest = p.roundResults.find((r) => r.roundNumber === round.roundNumber);
+                return (
+                  <div
+                    key={p.playerId}
+                    className={`rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-2 ${
+                      isDense ? 'px-2.5 py-2' : 'px-3 py-2.5'
+                    }`}
+                  >
+                    <div className={`flex items-center min-w-0 ${isDense ? 'gap-2' : 'gap-2.5'}`}>
+                      <AvatarArt
+                        avatarId={p.avatarId}
+                        size={isDense ? 26 : 32}
+                        className="rounded-lg shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div
+                          className={`font-sans font-bold text-white truncate ${
+                            isDense ? 'text-xs' : 'text-sm'
+                          }`}
+                        >
+                          {p.name}
+                        </div>
+                        <div
+                          className={`text-[#A1A1AA] truncate ${
+                            isDense ? 'text-[10px]' : 'text-[11px]'
+                          }`}
+                        >
+                          {isReveal && latest
+                            ? `${latest.score} pts · ${latest.errorText}`
+                            : p.submittedCurrentRound
+                              ? '✓ locked in'
+                              : 'testing…'}
+                        </div>
                       </div>
                     </div>
+                    <div className="text-right shrink-0">
+                      <span className={`font-bold text-white ${isDense ? 'text-sm' : 'text-base'}`}>
+                        {Math.round(p.totalScore / Math.max(1, p.roundResults.length))}
+                      </span>
+                      <span className="ml-1 text-xs font-extrabold text-[#38BDF8]">
+                        {p.grade}
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <span className="text-base font-bold text-white">
-                      {Math.round(p.totalScore / Math.max(1, p.roundResults.length))}
-                    </span>
-                    <span className="ml-1.5 text-xs font-extrabold text-[#38BDF8]">
-                      {p.grade}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -1238,13 +1485,16 @@ export function PerceptlePlayerView({
   return (
     <div className="w-full max-w-md mx-auto flex flex-col gap-3">
       {/* Slim Perceptle Top Bar */}
-      <div className="rounded-xl bg-[#0D0F14] border border-white/15 px-3.5 py-2.5 flex items-center justify-between font-mono text-xs">
-        <span className="text-[#A1A1AA] uppercase tracking-wider">
+      <div className="rounded-xl bg-[#0D0F14] border border-white/15 px-3.5 py-2.5 flex items-center justify-between gap-2 font-mono text-xs">
+        <span className="text-[#A1A1AA] uppercase tracking-wider min-w-0 truncate">
           EVENT {game.roundNumber}/5 · {round ? `${EVENT_EMOJI[round.kind]} ${round.title}` : ''}
         </span>
-        <span className="text-[#38BDF8] font-bold">
-          {Math.round(myState.totalScore / Math.max(1, myState.roundResults.length))} {myState.grade}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <PhoneTimerPill phaseEndsAt={game.phaseEndsAt} serverNow={game.serverNow} />
+          <span className="text-[#38BDF8] font-bold">
+            {Math.round(myState.totalScore / Math.max(1, myState.roundResults.length))} {myState.grade}
+          </span>
+        </div>
       </div>
 
       {/* In-canvas Reveal Banner */}
@@ -1267,7 +1517,7 @@ export function PerceptlePlayerView({
           {/* EVENT 1: COUNT */}
           {round.kind === 'count' && (
             <div className="rounded-xl bg-[#0D0F14] border border-white/15 p-4 flex flex-col gap-3">
-              <div className="w-full h-52 rounded-lg bg-[#090B10] border border-white/10 relative flex items-center justify-center overflow-hidden">
+              <div className="w-full min-h-[212px] rounded-lg bg-[#090B10] border border-white/10 relative flex items-center justify-center overflow-hidden">
                 {countPhase === 'flash' || showPlayerReveal ? (
                   <svg viewBox="0 0 100 100" className="w-full h-full">
                     {(round.dots ?? []).map((d, i) => (

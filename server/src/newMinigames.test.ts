@@ -17,6 +17,11 @@ import { SongBlitzGame } from './songBlitzEngine.js';
 import { HigherLowerGame } from './higherLowerEngine.js';
 import { ColorMatchGame, scoreColorMatch } from './colorMatchEngine.js';
 import { GarticPhoneGame } from './garticPhoneEngine.js';
+import { BluffBoxGame } from './bluffBoxEngine.js';
+import { VibeCheckGame } from './vibeCheckEngine.js';
+import { TriviaShowdownGame } from './triviaShowdownEngine.js';
+import { KnockoutArenaGame } from './knockoutArenaEngine.js';
+import { EdmontonMapTapGame } from './edmontonMapTapEngine.js';
 import { RoomManager } from './roomManager.js';
 
 function makePlayers(count: number): Player[] {
@@ -30,18 +35,23 @@ function makePlayers(count: number): Player[] {
   }));
 }
 
-test('placeholder games are removed and all 21 minigames are playable', () => {
+test('placeholder games are removed and all 25 minigames are playable', () => {
   const ids = new Set<string>(MINIGAMES.map((m) => m.id));
   assert.equal(ids.has('trivia-blitz'), false);
   assert.equal(ids.has('sketch-mash'), false);
   assert.equal(ids.has('hot-takes'), false);
-  assert.equal(MINIGAMES.length, 21);
+  assert.equal(ids.has('bluff-box'), true);
+  assert.equal(ids.has('vibe-check'), true);
+  assert.equal(ids.has('trivia-showdown'), true);
+  assert.equal(ids.has('knockout-arena'), true);
+  assert.equal(MINIGAMES.length, 25);
   assert.equal(MINIGAMES.every((m) => m.status === 'ready'), true);
 });
 
-test('Perceptle runs Count, Track, Angle (>360°), Tempo, Split and scores accurately', (t) => {
+test('Perceptle runs Count, Track, Angle (<360° & >360°), Tempo, Split (bidirectional & >1x) and scores accurately', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const game = new PerceptleGame(makePlayers(2), { rng: () => 0.35 });
+  // rng = 0.75 -> overFullTurn (>360°) & extended >1x right-to-left split!
+  const game = new PerceptleGame(makePlayers(2), { rng: () => 0.75 });
   try {
     t.mock.timers.tick(3000);
     const seenKinds: string[] = [];
@@ -55,8 +65,12 @@ test('Perceptle runs Count, Track, Angle (>360°), Tempo, Split and scores accur
         assert.ok((cfg.trackVanishT ?? 0) > 0.35 && (cfg.trackVanishT ?? 1) < 0.55);
       }
       if (cfg.kind === 'angle') {
-        // Angle target must exceed 360°
         assert.ok((cfg.targetAngleDeg ?? 0) > 360);
+      }
+      if (cfg.kind === 'split') {
+        assert.ok((cfg.targetFraction ?? 0) > 1);
+        assert.equal(cfg.targetSplitDirection, 'right');
+        assert.equal(cfg.splitMaxScale, 2.4);
       }
 
       const exactVal =
@@ -90,24 +104,56 @@ test('Perceptle runs Count, Track, Angle (>360°), Tempo, Split and scores accur
   } finally {
     game.dispose();
   }
+
+  // Verify <360° angles and left-to-right <=1 splits also generate cleanly
+  const underGame = new PerceptleGame(makePlayers(1), { rng: () => 0.2 });
+  try {
+    t.mock.timers.tick(3000);
+    for (let r = 0; r < 5; r++) {
+      const cfg = underGame.getState().currentRound!;
+      if (cfg.kind === 'angle') {
+        assert.ok((cfg.targetAngleDeg ?? 0) > 0 && (cfg.targetAngleDeg ?? 999) < 360);
+      }
+      if (cfg.kind === 'split') {
+        assert.ok((cfg.targetFraction ?? 0) > 0 && (cfg.targetFraction ?? 9) < 1);
+        assert.equal(cfg.targetSplitDirection, 'left');
+      }
+      underGame.handleAction('p-1', true, 'submit', { value: 1 });
+      t.mock.timers.tick(5000);
+    }
+  } finally {
+    underGame.dispose();
+  }
 });
 
-test('Dino Run tracks survival distance and crowns last survivor', (t) => {
+test('Dino Run tracks survival distance, auto-crowns sole leader, and prevents 0m AFK wins', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const game = new DinoRunGame(makePlayers(2), { rng: () => 0.5 });
   try {
     t.mock.timers.tick(3200);
     assert.equal(game.getState().phase, 'running');
     assert.equal(game.handleAction('p-1', true, 'progress', { distance: 450 }).ok, true);
+    // p-2 crashes at 210m — since sole survivor p-1 is already ahead at 450m, match crowns p-1 immediately!
     assert.equal(game.handleAction('p-2', false, 'crash', { distance: 210 }).ok, true);
-    assert.equal(game.getState().phase, 'running');
-    assert.equal(game.handleAction('p-1', true, 'crash', { distance: 520 }).ok, true);
     const end = game.getState();
     assert.equal(end.phase, 'game_over');
     assert.deepEqual(end.winnerIds, ['p-1']);
-    assert.equal(end.players[0].distance, 520);
+    assert.equal(end.players[0].distance, 450);
   } finally {
     game.dispose();
+  }
+
+  // Anti-AFK check: p-1 runs 300m and crashes; p-2 stays at 0m (tabbed away) until timeout -> p-1 MUST win!
+  const afkGame = new DinoRunGame(makePlayers(2), { rng: () => 0.5 });
+  try {
+    t.mock.timers.tick(3200);
+    assert.equal(afkGame.handleAction('p-1', true, 'crash', { distance: 300 }).ok, true);
+    t.mock.timers.tick(151_000);
+    const end = afkGame.getState();
+    assert.equal(end.phase, 'game_over');
+    assert.deepEqual(end.winnerIds, ['p-1']);
+  } finally {
+    afkGame.dispose();
   }
 });
 
@@ -438,7 +484,124 @@ test('Song Blitz, Higher or Lower, Color Match, and Gartic Phone complete cleanl
   }
 });
 
-test('RoomManager launches all 12 new games and records session leaderboard outcomes', (t) => {
+test('Bluff Box, Vibe Check, Trivia Showdown, Knockout Arena, and data source upgrades run cleanly', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+
+  // 1. Bluff Box: writing -> fake_for_me + submit_lie -> voting -> round_result
+  const bb = new BluffBoxGame(makePlayers(3), { rng: () => 0.25 });
+  try {
+    t.mock.timers.tick(3000);
+    assert.equal(bb.getState().phase, 'writing');
+    assert.equal(bb.handleAction('p-1', true, 'submit_lie', { text: 'Giant inflatable ducks' }).ok, true);
+    assert.equal(bb.handleAction('p-2', false, 'fake_for_me').ok, true);
+    assert.equal(bb.handleAction('p-3', false, 'submit_lie', { text: 'Illegal maple syrup' }).ok, true);
+    const voteSt = bb.getState();
+    assert.equal(voteSt.phase, 'voting');
+    assert.ok(voteSt.options.length >= 2);
+    for (const pid of ['p-1', 'p-2', 'p-3']) {
+      for (const ch of voteSt.options) {
+        const res = bb.handleAction(pid, pid === 'p-1', 'vote', { optionId: ch.id });
+        if (res.ok) break;
+      }
+    }
+    const revSt = bb.getState();
+    assert.equal(revSt.phase, 'round_result');
+    assert.ok(revSt.truthText);
+  } finally {
+    bb.dispose();
+  }
+
+  // 2. Vibe Check: psychic private target -> clue -> guess -> bullseye round_result
+  const vc = new VibeCheckGame(makePlayers(3), { rng: () => 0.4 });
+  try {
+    t.mock.timers.tick(3000);
+    const st1 = vc.getState();
+    assert.equal(st1.phase, 'clue');
+    const psychicId = st1.psychicId!;
+    const priv = vc.getPrivateState(psychicId);
+    assert.ok(priv && typeof priv.secretTarget === 'number');
+    assert.equal(vc.handleAction(psychicId, true, 'submit_clue', { clue: 'Fresh Espresso' }).ok, true);
+    assert.equal(vc.getState().phase, 'guessing');
+    for (const p of vc.getState().players) {
+      if (p.playerId !== psychicId) {
+        assert.equal(
+          vc.handleAction(p.playerId, false, 'submit_guess', { value: priv.secretTarget }).ok,
+          true
+        );
+      }
+    }
+    const rev = vc.getState();
+    assert.equal(rev.phase, 'round_result');
+    assert.equal(rev.revealedTarget, priv.secretTarget);
+    const guesser = rev.players.find((p) => p.playerId !== psychicId)!;
+    assert.equal(guesser.lastZone, 'bullseye');
+    assert.equal(guesser.lastRoundPoints, 400);
+  } finally {
+    vc.dispose();
+  }
+
+  // 3. Trivia Showdown: 7 questions + Round 8 Final Wager
+  const ts = new TriviaShowdownGame(makePlayers(2), { rng: () => 0.3 });
+  try {
+    t.mock.timers.tick(3000);
+    for (let r = 1; r <= 7; r++) {
+      assert.equal(ts.getState().phase, 'question');
+      assert.equal(ts.handleAction('p-1', true, 'answer', { choiceIndex: 0 }).ok, true);
+      assert.equal(ts.handleAction('p-2', false, 'answer', { choiceIndex: 1 }).ok, true);
+      assert.equal(ts.getState().phase, 'round_result');
+      t.mock.timers.tick(6000);
+    }
+    // Round 8 enters wager phase!
+    assert.equal(ts.getState().phase, 'wager');
+    assert.equal(ts.handleAction('p-1', true, 'wager', { amount: 250 }).ok, true);
+    assert.equal(ts.handleAction('p-2', false, 'wager', { amount: 100 }).ok, true);
+    assert.equal(ts.getState().phase, 'question');
+    assert.equal(ts.handleAction('p-1', true, 'answer', { choiceIndex: 0 }).ok, true);
+    assert.equal(ts.handleAction('p-2', false, 'answer', { choiceIndex: 2 }).ok, true);
+    t.mock.timers.tick(6000);
+    assert.equal(ts.getState().phase, 'game_over');
+  } finally {
+    ts.dispose();
+  }
+
+  // 4. Knockout Arena: aiming -> slingshot physics resolution -> round_result
+  const ka = new KnockoutArenaGame(makePlayers(2), { rng: () => 0.5 });
+  try {
+    t.mock.timers.tick(3000);
+    assert.equal(ka.getState().phase, 'aiming');
+    assert.equal(ka.handleAction('p-1', true, 'aim', { dx: 1, dy: 0 }).ok, true);
+    assert.equal(ka.handleAction('p-2', false, 'aim', { dx: -0.9, dy: 0.1 }).ok, true);
+    assert.equal(ka.getState().phase, 'resolving');
+    t.mock.timers.tick(5000);
+    assert.equal(ka.getState().phase, 'round_result');
+  } finally {
+    ka.dispose();
+  }
+
+  // 5. Higher/Lower live deck switching + YEG Map Tap World & Canada ('global') pack
+  const hl = new HigherLowerGame(makePlayers(2), { rng: () => 0.5 });
+  try {
+    assert.equal(hl.handleAction('p-1', true, 'set_deck', { deck: 'countries' }).ok, true);
+    assert.equal(hl.getState().deck, 'countries');
+  } finally {
+    hl.dispose();
+  }
+
+  const worldMap = new EdmontonMapTapGame(makePlayers(2), {
+    rng: () => 0.5,
+    pack: 'global',
+  });
+  try {
+    assert.equal(worldMap.getState().pack, 'global');
+    t.mock.timers.tick(3000);
+    assert.equal(worldMap.getState().phase, 'pinning');
+    assert.equal(worldMap.submitPin('p-1', 48.8584, 2.2945).ok, true);
+  } finally {
+    worldMap.dispose();
+  }
+});
+
+test('RoomManager launches all 16 custom games and records session leaderboard outcomes', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const manager = new RoomManager(() => 0.5);
   const { room } = manager.createRoom('host-1');
@@ -458,6 +621,10 @@ test('RoomManager launches all 12 new games and records session leaderboard outc
     'higher-lower',
     'color-match',
     'gartic-phone',
+    'bluff-box',
+    'vibe-check',
+    'trivia-showdown',
+    'knockout-arena',
   ] as const;
 
   for (const id of newIds) {

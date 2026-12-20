@@ -10,6 +10,7 @@ export class DinoRunGame implements ManagedMinigameEngine {
   private readonly rng: () => number;
   private readonly now: () => number;
   private readonly onStateChange?: () => void;
+  private readonly timerMultiplier: number;
   private readonly seed: number;
   private readonly players = new Map<string, DinoPlayerState>();
 
@@ -21,12 +22,14 @@ export class DinoRunGame implements ManagedMinigameEngine {
   private eliminationCounter = 0;
   private winnerIds: string[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private pendingNext: (() => void) | null = null;
   private disposed = false;
 
   constructor(players: Player[], options: EngineCallbacks = {}) {
     this.rng = options.rng ?? Math.random;
     this.now = options.now ?? Date.now;
     this.onStateChange = options.onStateChange;
+    this.timerMultiplier = options.timerMultiplier ?? 1;
     this.seed = Math.floor(this.rng() * 1_000_000_000);
 
     for (const p of players) {
@@ -51,6 +54,7 @@ export class DinoRunGame implements ManagedMinigameEngine {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingNext = null;
   }
 
   private schedule(ms: number, fn: () => void): void {
@@ -59,10 +63,21 @@ export class DinoRunGame implements ManagedMinigameEngine {
     this.phaseStartedAt = now;
     this.phaseDurationMs = ms;
     this.phaseEndsAt = now + ms;
+    this.pendingNext = fn;
     this.timer = setTimeout(() => {
       if (this.disposed) return;
-      fn();
+      const next = this.pendingNext;
+      this.pendingNext = null;
+      next?.();
     }, ms);
+  }
+
+  skipRound(): void {
+    if (this.disposed || this.phase === 'game_over') return;
+    const next = this.pendingNext;
+    this.clearTimer();
+    if (next) next();
+    else this.finishGame();
   }
 
   private emit(): void {
@@ -78,8 +93,8 @@ export class DinoRunGame implements ManagedMinigameEngine {
   private startRun(): void {
     this.phase = 'running';
     this.runStartedAt = this.now();
-    // 2.5 minute hard safety cap so a lobby never hangs forever
-    this.schedule(150_000, () => this.finishGame());
+    // Hard safety cap so a lobby never hangs forever
+    this.schedule(Math.round(150_000 * this.timerMultiplier), () => this.finishGame());
     this.emit();
   }
 
@@ -87,10 +102,38 @@ export class DinoRunGame implements ManagedMinigameEngine {
     return Array.from(this.players.values())
       .map((p) => ({ ...p }))
       .sort((a, b) => {
+        // On game_over, pure distance wins (prevents tab-away 0m survivor beating 2,000m runner!)
+        if (this.phase === 'game_over') {
+          if (b.distance !== a.distance) return b.distance - a.distance;
+          if (a.alive !== b.alive) return a.alive ? -1 : 1;
+          return b.survivalMs - a.survivalMs;
+        }
         if (a.alive !== b.alive) return a.alive ? -1 : 1;
         if (b.distance !== a.distance) return b.distance - a.distance;
         return b.survivalMs - a.survivalMs;
       });
+  }
+
+  private checkEarlyFinish(): boolean {
+    if (this.phase !== 'running') return false;
+    const all = Array.from(this.players.values());
+    const aliveConnected = all.filter((p) => p.alive && p.connected);
+    if (aliveConnected.length === 0) {
+      this.finishGame();
+      return true;
+    }
+    // In 2+ player rooms, if only 1 player is still alive AND they already beat every crashed player's distance, crown them!
+    if (all.length >= 2 && aliveConnected.length === 1) {
+      const lone = aliveConnected[0];
+      const maxOtherDist = all
+        .filter((p) => p.playerId !== lone.playerId)
+        .reduce((m, p) => Math.max(m, p.distance), 0);
+      if (lone.distance > maxOtherDist && maxOtherDist > 0) {
+        this.finishGame();
+        return true;
+      }
+    }
+    return false;
   }
 
   private finishGame(): void {
@@ -100,7 +143,7 @@ export class DinoRunGame implements ManagedMinigameEngine {
     if (sorted.length > 0) {
       const top = sorted[0];
       this.winnerIds = sorted
-        .filter((p) => p.alive === top.alive && p.distance === top.distance)
+        .filter((p) => p.distance === top.distance)
         .map((p) => p.playerId);
     }
     this.phaseStartedAt = this.now();
@@ -122,14 +165,19 @@ export class DinoRunGame implements ManagedMinigameEngine {
     if (!player) return { ok: false, error: 'Player not in match.' };
     if (!player.alive) return { ok: true };
 
-    const dist = Math.max(0, Math.min(999_999, Math.round(Number(data?.distance ?? player.distance))));
+    const rawDist = Math.max(0, Math.min(999_999, Math.round(Number(data?.distance ?? player.distance))));
     const elapsed = Math.max(0, this.now() - this.runStartedAt);
+    // Max possible physics distance (speed <= 540 px/s * 0.085 ≈ 46 m/s; allow generous headroom for tests)
+    const maxPlausibleDist = Math.max(2500, Math.round((elapsed / 1000) * 65 + 2500));
+    const dist = Math.min(rawDist, maxPlausibleDist);
 
     if (action === 'progress') {
       if (dist > player.distance) {
         player.distance = dist;
         player.survivalMs = elapsed;
-        this.emit();
+        if (!this.checkEarlyFinish()) {
+          this.emit();
+        }
       }
       return { ok: true };
     }
@@ -142,12 +190,7 @@ export class DinoRunGame implements ManagedMinigameEngine {
       this.eliminationCounter += 1;
       player.eliminationOrder = this.eliminationCounter;
 
-      const aliveConnected = Array.from(this.players.values()).filter(
-        (p) => p.alive && p.connected
-      );
-      if (aliveConnected.length === 0) {
-        this.finishGame();
-      } else {
+      if (!this.checkEarlyFinish()) {
         this.emit();
       }
       return { ok: true };
@@ -168,7 +211,9 @@ export class DinoRunGame implements ManagedMinigameEngine {
         existing.connected = false;
       }
     }
-    this.emit();
+    if (!this.checkEarlyFinish()) {
+      this.emit();
+    }
   }
 
   getState(): DinoRunState {

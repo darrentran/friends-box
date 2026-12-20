@@ -31,6 +31,7 @@ export class CaptchaDuelGame implements ManagedMinigameEngine {
   private readonly rng: () => number;
   private readonly now: () => number;
   private readonly onStateChange?: () => void;
+  private readonly timerMultiplier: number;
   private readonly players = new Map<string, CaptchaDuelPlayerState>();
 
   private phase: CaptchaDuelState['phase'] = 'mode_select';
@@ -45,12 +46,14 @@ export class CaptchaDuelGame implements ManagedMinigameEngine {
   private lastMatchWinnerId: string | null = null;
   private winnerIds: string[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private pendingNext: (() => void) | null = null;
   private disposed = false;
 
   constructor(players: Player[], options: EngineCallbacks = {}) {
     this.rng = options.rng ?? Math.random;
     this.now = options.now ?? Date.now;
     this.onStateChange = options.onStateChange;
+    this.timerMultiplier = options.timerMultiplier ?? 1;
 
     for (const p of players) {
       this.players.set(p.id, {
@@ -77,6 +80,7 @@ export class CaptchaDuelGame implements ManagedMinigameEngine {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingNext = null;
   }
 
   private schedule(ms: number, fn: () => void): void {
@@ -85,10 +89,25 @@ export class CaptchaDuelGame implements ManagedMinigameEngine {
     this.phaseStartedAt = now;
     this.phaseDurationMs = ms;
     this.phaseEndsAt = now + ms;
+    this.pendingNext = fn;
     this.timer = setTimeout(() => {
       if (this.disposed) return;
-      fn();
+      const next = this.pendingNext;
+      this.pendingNext = null;
+      next?.();
     }, ms);
+  }
+
+  skipRound(): void {
+    if (this.disposed || this.phase === 'game_over') return;
+    if (this.phase === 'mode_select') {
+      const effective: CaptchaDuelMode = this.mode === 'bracket' && this.players.size >= 2 ? 'bracket' : 'ffa';
+      this.handleAction(null, true, 'start', { mode: effective });
+      return;
+    }
+    const next = this.pendingNext;
+    this.clearTimer();
+    next?.();
   }
 
   private emit(): void {
@@ -259,10 +278,18 @@ export class CaptchaDuelGame implements ManagedMinigameEngine {
       this.phase = 'active';
       const p1 = nextMatch.player1Id ? this.players.get(nextMatch.player1Id) : null;
       const p2 = nextMatch.player2Id ? this.players.get(nextMatch.player2Id) : null;
-      if (p1) p1.currentChallenge = this.generateChallenge(1);
-      if (p2) p2.currentChallenge = this.generateChallenge(1);
+      if (p1) {
+        p1.lastSolvedAt = null;
+        p1.mistakes = 0;
+        p1.currentChallenge = this.generateChallenge(1);
+      }
+      if (p2) {
+        p2.lastSolvedAt = null;
+        p2.mistakes = 0;
+        p2.currentChallenge = this.generateChallenge(1);
+      }
       // 35-second intense 1v1 duel!
-      this.schedule(35_000, () => this.resolveActiveBracketMatch());
+      this.schedule(Math.round(35_000 * this.timerMultiplier), () => this.resolveActiveBracketMatch());
       this.emit();
     });
     this.emit();

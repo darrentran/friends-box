@@ -183,6 +183,7 @@ export class PokerGame implements ManagedMinigameEngine {
   private phaseDurationMs = 0;
   private winnerIds: string[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private pendingNext: (() => void) | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
 
@@ -246,6 +247,7 @@ export class PokerGame implements ManagedMinigameEngine {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingNext = null;
     if (this.botTimer) {
       clearTimeout(this.botTimer);
       this.botTimer = null;
@@ -258,10 +260,24 @@ export class PokerGame implements ManagedMinigameEngine {
     this.phaseStartedAt = now;
     this.phaseDurationMs = ms;
     this.phaseEndsAt = now + ms;
+    this.pendingNext = fn;
     this.timer = setTimeout(() => {
       if (this.disposed) return;
-      fn();
+      const next = this.pendingNext;
+      this.pendingNext = null;
+      next?.();
     }, ms);
+  }
+
+  skipRound(): void {
+    if (this.disposed || this.phase === 'game_over') return;
+    if (this.phase === 'mode_select') {
+      this.startSelectedMode(this.mode);
+      return;
+    }
+    const next = this.pendingNext;
+    this.clearTimers();
+    next?.();
   }
 
   private emit(): void {
@@ -401,7 +417,8 @@ export class PokerGame implements ManagedMinigameEngine {
   private setActiveTurn(idx: number): void {
     this.activeIndex = idx;
     const actor = this.players[idx];
-    this.schedule(18_000, () => {
+    const turnMs = this.players.length >= 10 ? 12_000 : 18_000;
+    this.schedule(turnMs, () => {
       if (this.phase !== 'playing' || this.activeIndex !== idx) return;
       const toCall = Math.max(0, this.currentBet - actor.currentBet);
       this.applyPlayerMove(actor.playerId, toCall === 0 ? 'check' : 'fold');
@@ -516,32 +533,71 @@ export class PokerGame implements ManagedMinigameEngine {
     this.street = 'showdown';
 
     const contenders = this.players.filter((p) => !p.folded && !p.busted);
-    let bestEval: EvaluatedHand | null = null;
-    let winners: InternalPokerPlayer[] = [];
-
+    const evalMap = new Map<string, EvaluatedHand>();
     for (const p of contenders) {
       const ev = evaluateBestPokerHand([...p.holeCards, ...this.communityCards]);
       p.revealedCards = [...p.holeCards];
       p.bestHandName = ev.name;
-      if (!bestEval || compareHands(ev, bestEval) > 0) {
-        bestEval = ev;
-        winners = [p];
-      } else if (compareHands(ev, bestEval) === 0) {
-        winners.push(p);
+      evalMap.set(p.playerId, ev);
+    }
+
+    // Proper multi-level side-pot calculation based on totalContribution
+    const contribLevels = Array.from(
+      new Set(
+        this.players
+          .filter((p) => p.totalContribution > 0)
+          .map((p) => p.totalContribution)
+      )
+    ).sort((a, b) => a - b);
+
+    let prevLevel = 0;
+    const summaryParts: string[] = [];
+
+    for (const level of contribLevels) {
+      const slice = level - prevLevel;
+      if (slice <= 0) continue;
+      let slicePot = 0;
+      for (const p of this.players) {
+        if (p.totalContribution > prevLevel) {
+          slicePot += Math.min(p.totalContribution - prevLevel, slice);
+        }
+      }
+      prevLevel = level;
+      if (slicePot <= 0) continue;
+
+      const eligible = contenders.filter((p) => p.totalContribution >= level);
+      if (eligible.length === 0) continue;
+
+      let bestEval: EvaluatedHand | null = null;
+      let sliceWinners: InternalPokerPlayer[] = [];
+      for (const p of eligible) {
+        const ev = evalMap.get(p.playerId)!;
+        if (!bestEval || compareHands(ev, bestEval) > 0) {
+          bestEval = ev;
+          sliceWinners = [p];
+        } else if (compareHands(ev, bestEval) === 0) {
+          sliceWinners.push(p);
+        }
+      }
+
+      if (sliceWinners.length > 0) {
+        const share = Math.floor(slicePot / sliceWinners.length);
+        let remainder = slicePot - share * sliceWinners.length;
+        for (const w of sliceWinners) {
+          const gain = share + (remainder > 0 ? 1 : 0);
+          if (remainder > 0) remainder--;
+          w.chips += gain;
+          w.profit = w.chips - STARTING_CHIPS;
+          w.wonLastPot += gain;
+        }
+        summaryParts.push(
+          `${sliceWinners.map((w) => w.name).join(' & ')} won $${slicePot} (${bestEval?.name ?? 'Best Hand'})`
+        );
       }
     }
 
-    if (winners.length > 0) {
-      const share = Math.floor(this.pot / winners.length);
-      let remainder = this.pot - share * winners.length;
-      for (const w of winners) {
-        const gain = share + (remainder > 0 ? 1 : 0);
-        if (remainder > 0) remainder--;
-        w.chips += gain;
-        w.profit = w.chips - STARTING_CHIPS;
-        w.wonLastPot = gain;
-      }
-      this.lastSummary = `${winners.map((w) => w.name).join(' & ')} won $${this.pot} with ${bestEval?.name ?? 'Best Hand'}!`;
+    if (summaryParts.length > 0) {
+      this.lastSummary = summaryParts.join(' • ');
     }
 
     this.phase = 'hand_result';

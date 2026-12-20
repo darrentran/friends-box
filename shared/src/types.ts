@@ -2,11 +2,13 @@ import type { AvatarId } from './avatars.js';
 import type { BenchmarkKind, GameMode, MinigameId } from './minigames.js';
 import type {
   BlackjackState,
+  BluffBoxState,
   CaptchaDuelState,
   ColorMatchState,
   DinoRunState,
   GarticPhoneState,
   HigherLowerState,
+  KnockoutArenaState,
   MinesState,
   MinigamePrivateState,
   PerceptleState,
@@ -14,6 +16,8 @@ import type {
   PokerState,
   RocketCrashState,
   SongBlitzState,
+  TriviaShowdownState,
+  VibeCheckState,
 } from './newMinigamesTypes.js';
 
 export const MAX_PLAYERS = 16;
@@ -261,6 +265,8 @@ export interface PokePricePublicItem {
   imageUrl: string;
   /** e.g. "Special Illustration Rare • #199/165" or "Elite Trainer Box" */
   subtitle: string;
+  /** Helpful market price tier / release clue revealed on Guess #4+ */
+  priceBracketHint?: string | null;
   source: 'tcgcsv' | 'fallback';
 }
 
@@ -328,6 +334,7 @@ export interface PokePriceGuessAck {
 }
 
 export type EdmontonTapPhase = 'countdown' | 'pinning' | 'round_result' | 'game_over';
+export type EdmontonTapPack = 'all' | 'friends' | 'food' | 'landmarks' | 'global';
 
 export interface EdmontonLandmarkPublic {
   id: string;
@@ -371,6 +378,7 @@ export interface EdmontonTapRoundReveal {
 
 export interface EdmontonTapState {
   phase: EdmontonTapPhase;
+  pack?: EdmontonTapPack;
   roundNumber: number;
   totalRounds: number;
   currentLandmark: EdmontonLandmarkPublic | null;
@@ -383,11 +391,46 @@ export interface EdmontonTapState {
   winnerIds: string[];
 }
 
+export type TimerSpeedPreset = 'chill' | 'normal' | 'turbo';
+
+export interface RoomSettings {
+  blitzTargetGames: 3 | 5 | 7;
+  timerSpeed: TimerSpeedPreset;
+  disabledMinigames: MinigameId[];
+}
+
+export interface HallOfFamePlayer {
+  name: string;
+  avatarId: AvatarId;
+  wins: number;
+  points: number;
+  gamesPlayed: number;
+  lastPlayedAt: number;
+}
+
+export interface HallOfFameRecord {
+  key: string;
+  label: string;
+  icon: string;
+  playerName: string;
+  avatarId: AvatarId;
+  displayValue: string;
+  numericValue: number;
+  achievedAt: number;
+}
+
+export interface HallOfFameData {
+  updatedAt: number;
+  topPlayers: HallOfFamePlayer[];
+  records: HallOfFameRecord[];
+}
+
 export interface RoomState {
   code: string;
   phase: LobbyPhase;
   maxPlayers: number;
   players: Player[];
+  settings?: RoomSettings;
   /** playerId -> minigameId */
   votes: Record<string, MinigameId>;
   activeMinigameId: MinigameId | null;
@@ -409,10 +452,23 @@ export interface RoomState {
   higherLower: HigherLowerState | null;
   colorMatch: ColorMatchState | null;
   garticPhone: GarticPhoneState | null;
+  bluffBox: BluffBoxState | null;
+  vibeCheck: VibeCheckState | null;
+  triviaShowdown: TriviaShowdownState | null;
+  knockoutArena: KnockoutArenaState | null;
   session: SessionState;
   /** Cumulative leaderboards tracked separately for each game mode in this room */
   modeLeaderboards: Record<GameMode, SessionLeaderboardEntry[]>;
   createdAt: number;
+}
+
+export interface RoomReaction {
+  id: string;
+  emoji: string;
+  playerId: string;
+  playerName: string;
+  avatarId: AvatarId;
+  timestamp: number;
 }
 
 export interface AckSuccess<T = Record<string, never>> {
@@ -448,6 +504,11 @@ export interface ClientToServerEvents {
     payload: { mode: GameMode },
     ack?: (res: AckResponse) => void
   ) => void;
+  'host:update_settings': (
+    payload: Partial<RoomSettings>,
+    ack?: (res: AckResponse) => void
+  ) => void;
+  'host:skip_round': (ack?: (res: AckResponse) => void) => void;
   'host:start_session': (
     payload?: { mode?: GameMode },
     ack?: (res: AckResponse) => void
@@ -501,12 +562,17 @@ export interface ClientToServerEvents {
     ack?: (res: AckResponse) => void
   ) => void;
   'player:shell_ping': (ack?: (res: AckResponse) => void) => void;
+  'player:reaction': (
+    payload: { emoji: string },
+    ack?: (res: AckResponse) => void
+  ) => void;
   'player:leave_room': (ack?: (res: AckResponse) => void) => void;
 
   'word_chain:submit': (
     payload: { answer: string },
     ack?: (res: AckResponse<WordChainSubmitAck>) => void
   ) => void;
+  'word_chain:typing': (payload: { isTyping: boolean }) => void;
   'word_chain:play_again': (ack?: (res: AckResponse) => void) => void;
 
   'benchmark:reaction_tap': (
@@ -540,6 +606,10 @@ export interface ClientToServerEvents {
     payload: { lat: number; lng: number },
     ack?: (res: AckResponse) => void
   ) => void;
+  'edmonton_tap:set_pack': (
+    payload: { pack: EdmontonTapPack },
+    ack?: (res: AckResponse) => void
+  ) => void;
   'edmonton_tap:play_again': (ack?: (res: AckResponse) => void) => void;
 
   'minigame:action': (
@@ -552,6 +622,8 @@ export interface ClientToServerEvents {
 export interface ServerToClientEvents {
   'room:state': (state: RoomState) => void;
   'minigame:private': (payload: MinigamePrivateState | null) => void;
+  'room:reaction': (reaction: RoomReaction) => void;
+  'word_chain:typing_state': (payload: { playerId: string; isTyping: boolean }) => void;
   'room:closed': (payload: { reason: string }) => void;
   'player:kicked': (payload: { reason: string }) => void;
 }

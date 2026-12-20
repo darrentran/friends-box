@@ -42,10 +42,8 @@ export function VisualMemoryPhone({ game, me }: VisualMemoryPhoneProps) {
   }, [game.seed]);
 
   const board = useMemo(
-    () => generateVisualMemoryLevel(game.seed, level + attempt * 0.0001),
-    // Keep same grid on retry of the same level
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [game.seed, level]
+    () => generateVisualMemoryLevel(game.seed, level, attempt),
+    [game.seed, level, attempt]
   );
 
   // Preview flash timer
@@ -157,7 +155,7 @@ export function VisualMemoryPhone({ game, me }: VisualMemoryPhoneProps) {
 
   return (
     <div className="arcade-panel rounded-3xl p-4 sm:p-5 flex flex-col items-center gap-4 border-[#58C4FF]/45">
-      <div className="w-full flex items-center justify-between text-xs font-bold">
+      <div className="w-full flex items-center justify-between gap-2 text-xs font-bold">
         <span className="rounded-full bg-[#58C4FF]/20 border border-[#58C4FF]/50 px-3 py-1 text-[#9CD1FF]">
           LEVEL {level} ({board.gridSize}×{board.gridSize})
         </span>

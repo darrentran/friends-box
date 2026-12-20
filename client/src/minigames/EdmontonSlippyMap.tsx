@@ -59,6 +59,7 @@ export interface EdmontonSlippyMapProps {
   /** 'nolabels' strips every label & street/highway number; 'labeled' shows full labels on reveal */
   tileStyle: 'nolabels' | 'labeled';
   interactive?: boolean;
+  isGlobal?: boolean;
   initialCenter?: { lat: number; lng: number };
   initialZoom?: number;
   selectedPin?: { lat: number; lng: number } | null;
@@ -143,12 +144,46 @@ function makeTargetPinElement(label?: string): HTMLElement {
   return wrap;
 }
 
-function makeGuessPinElement(guess: EdmontonTapGuessReveal, isClosest: boolean): HTMLElement {
+function makeGuessPinElement(
+  guess: EdmontonTapGuessReveal,
+  rank: number,
+  compactBadge: boolean
+): HTMLElement {
+  const isClosest = rank === 1;
+  const distText =
+    guess.distanceKm < 1
+      ? `${Math.round(guess.distanceKm * 1000)}m`
+      : `${guess.distanceKm.toFixed(1)}km`;
+
   const wrap = document.createElement('div');
   wrap.style.display = 'flex';
   wrap.style.flexDirection = 'column';
   wrap.style.alignItems = 'center';
+  wrap.title = `#${rank} ${guess.playerName} • ${distText}`;
+
+  if (compactBadge) {
+    wrap.style.pointerEvents = 'auto';
+    wrap.style.zIndex = '1';
+    const badge = document.createElement('div');
+    badge.textContent = `#${rank}`;
+    badge.style.width = '24px';
+    badge.style.height = '24px';
+    badge.style.borderRadius = '9999px';
+    badge.style.background = 'rgba(24,20,50,0.92)';
+    badge.style.border = '2px solid #FF5C8A';
+    badge.style.color = '#FFFFFF';
+    badge.style.fontSize = '9px';
+    badge.style.fontWeight = '900';
+    badge.style.display = 'flex';
+    badge.style.alignItems = 'center';
+    badge.style.justifyContent = 'center';
+    badge.style.boxShadow = '0 3px 8px rgba(0,0,0,0.45)';
+    wrap.appendChild(badge);
+    return wrap;
+  }
+
   wrap.style.pointerEvents = 'none';
+  wrap.style.zIndex = isClosest ? '10' : '5';
 
   const dot = document.createElement('div');
   dot.style.width = isClosest ? '24px' : '20px';
@@ -158,11 +193,6 @@ function makeGuessPinElement(guess: EdmontonTapGuessReveal, isClosest: boolean):
   dot.style.border = '2.5px solid #1A1533';
   dot.style.boxShadow = '0 4px 12px rgba(0,0,0,0.45)';
   wrap.appendChild(dot);
-
-  const distText =
-    guess.distanceKm < 1
-      ? `${Math.round(guess.distanceKm * 1000)}m`
-      : `${guess.distanceKm.toFixed(1)}km`;
 
   const tag = document.createElement('div');
   tag.textContent = `${guess.playerName} • ${distText}`;
@@ -184,6 +214,7 @@ function makeGuessPinElement(guess: EdmontonTapGuessReveal, isClosest: boolean):
 export function EdmontonSlippyMap({
   tileStyle,
   interactive = true,
+  isGlobal,
   initialCenter = EDMONTON_CENTER,
   initialZoom = 11,
   selectedPin = null,
@@ -192,6 +223,8 @@ export function EdmontonSlippyMap({
   revealGuesses = [],
   className = 'h-[340px]',
 }: EdmontonSlippyMapProps) {
+  const globalMode = Boolean(isGlobal || (initialZoom !== undefined && initialZoom < 5));
+  const minZoom = globalMode ? 1.2 : 10;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const draftMarkerRef = useRef<maplibregl.Marker | null>(null);
@@ -201,7 +234,7 @@ export function EdmontonSlippyMap({
   const [mapError, setMapError] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
 
-  // Initialize MapLibre GL map once per tileStyle/interactive mode
+  // Initialize MapLibre GL map once per tileStyle/interactive/globalMode
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -221,9 +254,9 @@ export function EdmontonSlippyMap({
           style: tileStyle === 'nolabels' ? styles.nolabels : styles.labeled,
           center: [initialCenter.lng, initialCenter.lat],
           zoom: initialZoom,
-          minZoom: 10,
+          minZoom,
           maxZoom: 16.5,
-          maxBounds: EDMONTON_MAX_BOUNDS,
+          ...(globalMode ? {} : { maxBounds: EDMONTON_MAX_BOUNDS }),
           interactive,
           attributionControl: false,
           pitchWithRotate: false,
@@ -255,7 +288,7 @@ export function EdmontonSlippyMap({
           if (cancelled || !map) return;
           setMapReady(true);
           map.resize();
-          renderRevealOverlays(map, targetPin, revealGuesses, revealMarkersRef);
+          renderRevealOverlays(map, targetPin, revealGuesses, revealMarkersRef, globalMode);
         });
 
         map.on('error', (ev) => {
@@ -280,9 +313,9 @@ export function EdmontonSlippyMap({
       map?.remove();
       mapRef.current = null;
     };
-    // Re-create cleanly when switching between nolabels pinning and labeled reveal
+    // Re-create cleanly when switching between nolabels pinning, labeled reveal, or global/local bounds
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tileStyle, interactive]);
+  }, [tileStyle, interactive, globalMode]);
 
   // Update draft pin marker smoothly when player taps
   useEffect(() => {
@@ -311,14 +344,14 @@ export function EdmontonSlippyMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !map.isStyleLoaded()) return;
-    renderRevealOverlays(map, targetPin, revealGuesses, revealMarkersRef);
-  }, [targetPin, revealGuesses]);
+    renderRevealOverlays(map, targetPin, revealGuesses, revealMarkersRef, globalMode);
+  }, [targetPin, revealGuesses, globalMode]);
 
   function handleZoomDelta(delta: number) {
     const map = mapRef.current;
     if (!map) return;
     map.easeTo({
-      zoom: Math.max(10, Math.min(16.5, map.getZoom() + delta)),
+      zoom: Math.max(minZoom, Math.min(16.5, map.getZoom() + delta)),
       duration: 140,
     });
   }
@@ -327,8 +360,8 @@ export function EdmontonSlippyMap({
     const map = mapRef.current;
     if (!map) return;
     map.easeTo({
-      center: [EDMONTON_CENTER.lng, EDMONTON_CENTER.lat],
-      zoom: 11,
+      center: [initialCenter.lng, initialCenter.lat],
+      zoom: initialZoom,
       duration: 220,
     });
   }
@@ -344,7 +377,7 @@ export function EdmontonSlippyMap({
 
       {!mapReady && !mapError && (
         <div className="absolute inset-0 flex items-center justify-center bg-[#181432]/65 text-xs font-bold text-[#C7C2E6] pointer-events-none">
-          Loading Edmonton map…
+          {globalMode ? 'Loading world map…' : 'Loading Edmonton map…'}
         </div>
       )}
 
@@ -374,11 +407,11 @@ export function EdmontonSlippyMap({
           </button>
           <button
             type="button"
-            aria-label="Recenter on Edmonton"
+            aria-label={globalMode ? 'Recenter world map' : 'Recenter on Edmonton'}
             onClick={handleRecenter}
             className="w-9 h-9 rounded-xl bg-[#1A1634]/92 border border-white/20 text-[#38BDF8] font-bold text-xs flex items-center justify-center cursor-pointer shadow-md active:scale-95"
           >
-            YEG
+            {globalMode ? '🌍' : 'YEG'}
           </button>
         </div>
       )}
@@ -394,7 +427,8 @@ function renderRevealOverlays(
   map: maplibregl.Map,
   targetPin: { lat: number; lng: number; label?: string } | null,
   revealGuesses: EdmontonTapGuessReveal[],
-  markersRef: { current: maplibregl.Marker[] }
+  markersRef: { current: maplibregl.Marker[] },
+  globalMode = false
 ) {
   for (const m of markersRef.current) m.remove();
   markersRef.current = [];
@@ -410,7 +444,10 @@ function renderRevealOverlays(
   );
 
   if (revealGuesses.length > 0) {
-    const features = revealGuesses.map((g, idx) => {
+    const sortedGuesses = [...revealGuesses].sort((a, b) => a.distanceKm - b.distanceKm);
+    const useCompactForTail = sortedGuesses.length > 6;
+
+    const features = sortedGuesses.map((g, idx) => {
       bounds.extend([g.lng, g.lat]);
       return {
         type: 'Feature' as const,
@@ -442,15 +479,18 @@ function renderRevealOverlays(
       },
     });
 
-    revealGuesses.forEach((g, idx) => {
+    // Render farther pins first so Top 3 full tags sit cleanly on top
+    for (let idx = sortedGuesses.length - 1; idx >= 0; idx--) {
+      const g = sortedGuesses[idx];
+      const isCompact = useCompactForTail && idx >= 3;
       const marker = new maplibregl.Marker({
-        element: makeGuessPinElement(g, idx === 0),
-        anchor: 'top',
+        element: makeGuessPinElement(g, idx + 1, isCompact),
+        anchor: isCompact ? 'center' : 'top',
       })
         .setLngLat([g.lng, g.lat])
         .addTo(map);
       markersRef.current.push(marker);
-    });
+    }
   }
 
   const targetMarker = new maplibregl.Marker({
@@ -462,12 +502,18 @@ function renderRevealOverlays(
   markersRef.current.push(targetMarker);
 
   if (revealGuesses.length > 0) {
-    map.fitBounds(bounds, { padding: 64, maxZoom: 13.5, duration: 450 });
+    map.fitBounds(bounds, {
+      padding: 68,
+      maxZoom: globalMode ? 10 : 14.2,
+      duration: 950,
+      essential: true,
+    });
   } else {
-    map.easeTo({
+    map.flyTo({
       center: [targetPin.lng, targetPin.lat],
-      zoom: 12.5,
-      duration: 350,
+      zoom: globalMode ? 5 : 13.8,
+      duration: 950,
+      essential: true,
     });
   }
 }

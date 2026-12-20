@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HostMinigameProps, PlayerMinigameProps } from './EmptyMinigameShell';
 import { AvatarArt } from '../components/AvatarArt';
 import { playSfx } from '../lib/audio';
 import {
   HostGameOverPodium,
   HostGameTopBar,
+  PhoneTimerPill,
   emitMinigameAction,
   emitMinigamePlayAgain,
   useCountdownMs,
@@ -22,6 +23,37 @@ export function HigherLowerHostView({
 }: HostMinigameProps) {
   const game = room.higherLower;
   const remainingMs = useCountdownMs(game?.phaseEndsAt ?? 0, game?.serverNow ?? Date.now());
+  const [tickerValue, setTickerValue] = useState<number | null>(null);
+  const [tickerDone, setTickerDone] = useState(false);
+
+  const rightVal = game?.rightItem?.value ?? null;
+  const roundNum = game?.roundNumber ?? 0;
+
+  useEffect(() => {
+    if (rightVal === null) {
+      setTickerValue(null);
+      setTickerDone(false);
+      return;
+    }
+    setTickerDone(false);
+    const start = performance.now();
+    const duration = 850;
+    let raf = 0;
+    const step = (now: number) => {
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setTickerValue(Math.round(rightVal * eased));
+      if (p < 1) {
+        raf = requestAnimationFrame(step);
+      } else {
+        setTickerValue(rightVal);
+        setTickerDone(true);
+      }
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [rightVal, roundNum]);
+
   if (!game) return null;
 
   if (game.phase === 'game_over') {
@@ -50,10 +82,42 @@ export function HigherLowerHostView({
       <HostGameTopBar
         title="HIGHER OR LOWER"
         accent="#F97316"
-        subtitle={`Round ${game.roundNumber}/${game.totalRounds} • Monthly Google Search Volume Showdown`}
+        subtitle={`Round ${game.roundNumber}/${game.totalRounds} • Monthly Google Search Volume, Live Wikipedia & World Stats`}
         onBackToVoting={onBackToVoting}
         onBackToLobby={onBackToLobby}
       />
+
+      {/* Switchable Live / Curated Stat Decks */}
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {(
+          [
+            { id: 'searches', label: '🔍 Search Volume (218)' },
+            { id: 'wiki', label: '📚 Live Wikipedia Views' },
+            { id: 'countries', label: '🌍 World Populations' },
+          ] as const
+        ).map((dk) => {
+          const active = (game.deck ?? 'searches') === dk.id;
+          return (
+            <button
+              key={dk.id}
+              type="button"
+              onClick={() => emitMinigameAction('set_deck', { deck: dk.id })}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold border transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#F97316] text-[#1D110A] border-[#F97316]'
+                  : 'bg-white/8 text-[#C7C2E6] border-white/15 hover:bg-white/15'
+              }`}
+            >
+              {dk.label}
+            </button>
+          );
+        })}
+        {game.dataSource === 'live' && (
+          <span className="rounded-full bg-[#2CEAA3]/15 border border-[#2CEAA3]/40 px-2.5 py-1 text-[10px] font-extrabold text-[#2CEAA3]">
+            🌐 LIVE API
+          </span>
+        )}
+      </div>
 
       {game.phase === 'countdown' && (
         <div className="arcade-panel rounded-3xl p-10 text-center">
@@ -83,7 +147,11 @@ export function HigherLowerHostView({
                   {formatSearches(game.leftItem.value)}
                 </div>
                 <div className="text-[11px] font-bold uppercase text-[#9A93C2]">
-                  searches / month
+                  {game.deck === 'wiki'
+                    ? 'wiki views / month'
+                    : game.deck === 'countries'
+                      ? 'population'
+                      : 'searches / month'}
                 </div>
               </div>
 
@@ -96,11 +164,11 @@ export function HigherLowerHostView({
 
               {/* Right Mystery / Revealed Item */}
               <div
-                className={`arcade-panel rounded-3xl p-6 text-center border-2 flex flex-col items-center gap-2 ${
-                  game.correctAnswer === 'higher'
-                    ? 'border-[#2CEAA3]'
-                    : game.correctAnswer === 'lower'
-                      ? 'border-[#F97316]'
+                className={`arcade-panel rounded-3xl p-6 text-center border-2 flex flex-col items-center gap-2 transition-colors duration-300 ${
+                  tickerDone && game.correctAnswer === 'higher'
+                    ? 'border-[#2CEAA3] shadow-[0_0_24px_rgba(44,234,163,0.28)]'
+                    : tickerDone && game.correctAnswer === 'lower'
+                      ? 'border-[#F97316] shadow-[0_0_24px_rgba(249,115,22,0.28)]'
                       : 'border-[#F97316]/45'
                 }`}
               >
@@ -113,20 +181,24 @@ export function HigherLowerHostView({
                 </div>
                 <div className="text-xs text-[#9A93C2]">{game.rightItem.subtitle}</div>
                 <div
-                  className={`mt-2 font-display text-5xl font-black ${
-                    game.rightItem.value !== null
-                      ? game.correctAnswer === 'higher'
-                        ? 'text-[#2CEAA3]'
-                        : 'text-[#F97316]'
+                  className={`mt-2 font-display text-5xl font-black tabular-nums ${
+                    tickerValue !== null
+                      ? tickerDone
+                        ? game.correctAnswer === 'higher'
+                          ? 'text-[#2CEAA3]'
+                          : 'text-[#F97316]'
+                        : 'text-[#FFC947]'
                       : 'text-white/40'
                   }`}
                 >
-                  {game.rightItem.value !== null ? formatSearches(game.rightItem.value) : '???'}
+                  {tickerValue !== null ? formatSearches(tickerValue) : '???'}
                 </div>
                 <div className="text-[11px] font-bold uppercase text-[#9A93C2]">
-                  {game.correctAnswer
-                    ? `IT WAS ${game.correctAnswer.toUpperCase()}!`
-                    : 'higher or lower?'}
+                  {tickerDone && game.correctAnswer
+                    ? `✓ IT WAS ${game.correctAnswer.toUpperCase()}!`
+                    : tickerValue !== null
+                      ? 'counting searches…'
+                      : 'higher or lower?'}
                 </div>
               </div>
             </div>
@@ -171,17 +243,25 @@ export function HigherLowerPlayerView({
   const game = room.higherLower;
   const myState = game?.players.find((p) => p.playerId === me.id) ?? null;
   const lastSoundRoundRef = useRef<number>(0);
+  const [revealReady, setRevealReady] = useState(false);
 
+  // Sync phone reveal + SFX with the TV's 850ms count-up ticker so phone doesn't spoil it!
   useEffect(() => {
     if (!game || !myState) return;
-    if (game.phase === 'round_result' && game.roundNumber !== lastSoundRoundRef.current) {
-      lastSoundRoundRef.current = game.roundNumber;
-      if (myState.lastCorrect === true) {
-        playSfx('correct');
-      } else if (myState.lastCorrect === false) {
-        playSfx('wrong');
-      }
+    if (game.phase !== 'round_result') {
+      setRevealReady(false);
+      return;
     }
+    setRevealReady(false);
+    const id = window.setTimeout(() => {
+      setRevealReady(true);
+      if (game.roundNumber !== lastSoundRoundRef.current) {
+        lastSoundRoundRef.current = game.roundNumber;
+        if (myState.lastCorrect === true) playSfx('correct');
+        else if (myState.lastCorrect === false) playSfx('wrong');
+      }
+    }, 850);
+    return () => window.clearTimeout(id);
   }, [game?.phase, game?.roundNumber, myState?.lastCorrect]);
 
   if (!game || !myState) return null;
@@ -218,59 +298,94 @@ export function HigherLowerPlayerView({
 
   return (
     <div className="w-full max-w-md mx-auto flex flex-col gap-3">
-      <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between text-xs font-extrabold">
+      <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between text-xs font-extrabold gap-2">
         <span className="text-[#F97316]">ROUND {game.roundNumber}/{game.totalRounds}</span>
-        <span className="text-[#FFC947]">
-          {myState.score} pts {myState.streak > 0 ? `• 🔥${myState.streak}` : ''}
-        </span>
+        <div className="flex items-center gap-2">
+          <PhoneTimerPill phaseEndsAt={game.phaseEndsAt} serverNow={game.serverNow} />
+          <span className="text-[#FFC947]">
+            {myState.score} pts {myState.streak > 0 ? `• 🔥${myState.streak}` : ''}
+          </span>
+        </div>
       </div>
 
-      {game.leftItem && game.rightItem && (
-        <div className="arcade-panel rounded-3xl p-4 text-center flex flex-col gap-2">
-          <div className="text-xs text-[#9A93C2]">
-            {game.leftItem.emoji} <strong>{game.leftItem.label}</strong> has{' '}
-            <strong className="text-[#FFC947]">{formatSearches(game.leftItem.value)}</strong>/mo
+      {game.phase === 'countdown' ? (
+        <div className="arcade-panel rounded-3xl p-8 text-center">
+          <div className="text-xs font-extrabold uppercase tracking-wider text-[#F97316]">
+            Get Ready!
           </div>
-          <div className="font-display text-2xl font-bold text-white">
-            {game.rightItem.emoji} {game.rightItem.label}
+          <div className="font-display text-4xl font-bold text-white mt-2">
+            Higher or Lower
           </div>
-          <div className="text-xs text-[#B9B4D9]">Has HIGHER or LOWER monthly searches?</div>
-        </div>
-      )}
-
-      {game.phase === 'choosing' && !myState.lockedChoice ? (
-        <div className="grid grid-cols-1 gap-3">
-          <button
-            type="button"
-            onClick={() => emitMinigameAction('choose', { choice: 'higher' })}
-            className="btn-tactile btn-primary-mint rounded-2xl py-6 text-2xl font-black"
-          >
-            ▲ HIGHER
-          </button>
-          <button
-            type="button"
-            onClick={() => emitMinigameAction('choose', { choice: 'lower' })}
-            className="btn-tactile btn-primary-coral rounded-2xl py-6 text-2xl font-black"
-          >
-            ▼ LOWER
-          </button>
         </div>
       ) : (
-        <div className="arcade-panel rounded-3xl p-6 text-center">
-          {game.phase === 'round_result' ? (
-            <div
-              className={`font-display text-3xl font-bold ${
-                myState.lastCorrect ? 'text-[#2CEAA3]' : 'text-[#FF5C8A]'
-              }`}
-            >
-              {myState.lastCorrect ? `✓ CORRECT! +${myState.lastPoints}` : '✗ WRONG!'}
-            </div>
-          ) : (
-            <div className="font-display text-2xl font-bold text-[#FFC947] uppercase">
-              Locked: {myState.lockedChoice ?? '…'}
+        <>
+          {game.leftItem && game.rightItem && (
+            <div className="arcade-panel rounded-3xl p-4 text-center flex flex-col gap-2">
+              <div className="text-xs text-[#9A93C2]">
+                {game.leftItem.emoji} <strong>{game.leftItem.label}</strong>:{' '}
+                <strong className="text-[#FFC947]">{formatSearches(game.leftItem.value)}</strong>
+              </div>
+              <div className="font-display text-2xl font-bold text-white">
+                {game.rightItem.emoji} {game.rightItem.label}
+              </div>
+              <div className="text-xs text-[#B9B4D9]">
+                {game.deck === 'wiki'
+                  ? 'HIGHER or LOWER monthly Wikipedia views?'
+                  : game.deck === 'countries'
+                    ? 'HIGHER or LOWER population?'
+                    : 'HIGHER or LOWER monthly searches?'}
+              </div>
             </div>
           )}
-        </div>
+
+          {game.phase === 'choosing' && !myState.lockedChoice ? (
+            <div className="grid grid-cols-1 gap-3">
+              <button
+                type="button"
+                onClick={() => emitMinigameAction('choose', { choice: 'higher' })}
+                className="btn-tactile btn-primary-mint rounded-2xl py-6 text-2xl font-black"
+              >
+                ▲ HIGHER
+              </button>
+              <button
+                type="button"
+                onClick={() => emitMinigameAction('choose', { choice: 'lower' })}
+                className="btn-tactile btn-primary-coral rounded-2xl py-6 text-2xl font-black"
+              >
+                ▼ LOWER
+              </button>
+            </div>
+          ) : (
+            <div className="arcade-panel rounded-3xl p-6 text-center flex flex-col gap-1.5">
+              {game.phase === 'round_result' ? (
+                revealReady ? (
+                  <>
+                    <div
+                      className={`font-display text-3xl font-bold ${
+                        myState.lastCorrect ? 'text-[#2CEAA3]' : 'text-[#FF5C8A]'
+                      }`}
+                    >
+                      {myState.lastCorrect ? `✓ CORRECT! +${myState.lastPoints}` : '✗ WRONG!'}
+                    </div>
+                    {game.rightItem?.value !== null && game.rightItem?.value !== undefined && (
+                      <div className="text-xs font-bold text-[#FFC947]">
+                        {game.rightItem.label}: {formatSearches(game.rightItem.value)}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="font-display text-xl font-bold text-[#FFC947] animate-pulse">
+                    Counting on TV…
+                  </div>
+                )
+              ) : (
+                <div className="font-display text-2xl font-bold text-[#FFC947] uppercase">
+                  Locked: {myState.lockedChoice ?? '…'}
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

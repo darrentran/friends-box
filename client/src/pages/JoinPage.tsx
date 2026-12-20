@@ -31,6 +31,17 @@ import {
 } from '../components/SessionLeaderboard';
 import { MINIGAME_MODULES } from '../minigames/registry';
 import { AudioControls } from '../components/AudioControls';
+import {
+  ConfettiOverlay,
+  PhoneReactionBar,
+  isPlayerInActiveGame,
+  useWakeLock,
+} from '../components/PartyEffects';
+import {
+  CategoryFilterPills,
+  filterGamesByCategory,
+  type VoteCategoryFilter,
+} from '../components/VotingPolish';
 import { playSfx, useRoomAudio } from '../lib/audio';
 
 interface JoinPageProps {
@@ -63,8 +74,10 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [connected, setConnected] = useState(true);
   const [showLeaderboardModal, setShowLeaderboardModal] = useState(false);
+  const [voteFilter, setVoteFilter] = useState<VoteCategoryFilter>('all');
 
   useRoomAudio(room, 'player');
+  useWakeLock(Boolean(room && playerId));
 
   const codeRefs = useRef<Array<HTMLInputElement | null>>([]);
   const joinedCodeRef = useRef<string | null>(null);
@@ -458,6 +471,9 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
   const modeDef = GAME_MODE_MAP[room.session.mode];
   const activeGameFinished = isActiveMinigameOver(room);
   const nextFullGameId = getNextFullTourGame(room);
+  const disabledSet = new Set<MinigameId>(room.settings?.disabledMinigames ?? []);
+  const blitzTarget = room.settings?.blitzTargetGames ?? modeDef.targetGames ?? 5;
+  const fullTarget = Math.max(1, MINIGAMES.length - disabledSet.size);
   const hasAnyLeaderboardData =
     room.session.gamesCompleted > 0 ||
     room.modeLeaderboards.blitz.length > 0 ||
@@ -465,21 +481,25 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
     room.modeLeaderboards.unlimited.length > 0;
 
   return (
-    <div className="arcade-backdrop min-h-[100dvh] flex flex-col px-4 pt-3 pb-4">
+    <div className="arcade-backdrop min-h-[100dvh] flex flex-col px-4 pt-3 pb-4 safe-bottom">
       {/* Compact Sticky Mobile Header */}
-      <header className="w-full max-w-md mx-auto flex items-center justify-between gap-2 pb-3 border-b border-white/10">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <AvatarArt avatarId={me.avatarId} size={38} className="rounded-full ring-2 ring-white/20" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+      <header className="w-full max-w-md mx-auto flex items-center justify-between gap-1.5 pb-3 border-b border-white/10">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <AvatarArt
+            avatarId={me.avatarId}
+            size={32}
+            className="rounded-full ring-2 ring-white/20 shrink-0"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1 min-w-0">
               <span className="font-bold text-sm text-white truncate">{me.name}</span>
               {me.isVip && (
-                <span className="rounded-full bg-[#FFC947] text-[#1D132B] px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider">
+                <span className="rounded-full bg-[#FFC947] text-[#1D132B] px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider shrink-0">
                   VIP
                 </span>
               )}
             </div>
-            <span className="text-[11px] text-[#9A93C2]">
+            <span className="block truncate text-[11px] text-[#9A93C2]">
               {room.phase === 'lobby'
                 ? connected
                   ? 'Connected'
@@ -489,24 +509,25 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {hasAnyLeaderboardData && room.phase !== 'session_over' && (
+        <div className="flex items-center gap-1 shrink-0">
+          {room.phase !== 'session_over' && (
             <button
               id="player-leaderboard-btn"
               type="button"
               onClick={() => setShowLeaderboardModal(true)}
-              className="rounded-full bg-[#FFC947]/15 border border-[#FFC947]/45 px-2.5 py-1 text-[11px] font-extrabold text-[#FFC947] cursor-pointer"
+              className="rounded-full bg-[#FFC947]/15 border border-[#FFC947]/45 px-2 py-1 text-[11px] font-extrabold text-[#FFC947] cursor-pointer"
+              title="Leaderboard & Hall of Fame"
             >
-              🏆
+              {hasAnyLeaderboardData ? '🏆' : '🏛️'}
             </button>
           )}
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#242044] border border-white/15 px-3 py-1 text-xs font-bold">
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#242044] border border-white/15 px-2 py-1 text-[11px] font-bold">
             <span
-              className={`w-2 h-2 rounded-full ${
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                 connected ? 'bg-[#2CEAA3]' : 'bg-[#FFC947]'
               }`}
             />
-            <span className="text-[#9A93C2]">ROOM</span>
+            <span className="hidden sm:inline text-[#9A93C2]">ROOM</span>
             <span className="text-white">{room.code}</span>
           </span>
 
@@ -516,7 +537,7 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
             id="player-leave-btn"
             type="button"
             onClick={handleLeave}
-            className="rounded-full bg-white/8 hover:bg-white/15 border border-white/12 px-2.5 py-1 text-[11px] font-semibold text-[#C7C2E6] cursor-pointer"
+            className="rounded-full bg-white/8 hover:bg-white/15 border border-white/12 px-2 py-1 text-[11px] font-semibold text-[#C7C2E6] cursor-pointer"
           >
             Leave
           </button>
@@ -554,7 +575,7 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
               <div className="text-xs font-bold uppercase tracking-wider text-[#9A93C2] mb-2.5">
                 {room.players.length} / {room.maxPlayers} Players Ready
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-1.5 max-h-28 overflow-y-auto pr-1">
                 {room.players.map((p) => (
                   <div
                     key={p.id}
@@ -564,8 +585,8 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
                         : 'bg-white/6 border-white/10 text-[#C7C2E6]'
                     }`}
                   >
-                    <AvatarArt avatarId={p.avatarId} size={20} className="rounded-full" />
-                    <span>{p.name}</span>
+                    <AvatarArt avatarId={p.avatarId} size={20} className="rounded-full shrink-0" />
+                    <span className="max-w-[110px] truncate">{p.name}</span>
                   </div>
                 ))}
               </div>
@@ -584,7 +605,7 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
             </div>
           </div>
 
-          <div className="safe-bottom">
+          <div>
             {me.isVip ? (
               <button
                 id="vip-open-voting-btn"
@@ -593,9 +614,9 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
                 className="btn-tactile btn-primary-gold w-full rounded-2xl py-4 text-lg"
               >
                 {room.session.mode === 'full'
-                  ? `START FULL TOUR (${modeDef.targetGames} GAMES) ▶`
+                  ? `START FULL TOUR (${fullTarget} GAMES) ▶`
                   : room.session.mode === 'blitz'
-                    ? `START BLITZ (${modeDef.targetGames} GAMES) →`
+                    ? `START BLITZ (${blitzTarget} GAMES) →`
                     : 'START UNLIMITED →'}
               </button>
             ) : (
@@ -644,8 +665,14 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
               </div>
             )}
 
+            <div className="mb-3">
+              <CategoryFilterPills value={voteFilter} onChange={setVoteFilter} compact />
+            </div>
+
             <div className="flex flex-col gap-3">
-              {MINIGAMES.map((game) => {
+              {filterGamesByCategory(voteFilter)
+                .filter((g) => !disabledSet.has(g.id))
+                .map((game) => {
                 const isSelected = myVote === game.id;
                 const count = voteSummary.counts[game.id] ?? 0;
                 const alreadyPlayedInBlitz =
@@ -727,7 +754,7 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
             </div>
           </div>
 
-          <div className="pt-2 safe-bottom flex flex-col gap-2">
+          <div className="sticky bottom-2 z-30 rounded-2xl bg-[#161230]/92 backdrop-blur-md border border-white/12 p-3 shadow-[0_10px_28px_rgba(0,0,0,0.55)] flex flex-col gap-2">
             <div className="text-center text-xs font-semibold text-[#C7C2E6]">
               {voteSummary.leaders.length === 1 && (
                 <>
@@ -829,16 +856,48 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
             </div>
           )}
 
-          <ActivePlayerModule
-            room={room}
-            me={me}
-            minigameId={room.activeMinigameId}
-            onBuzz={handleShellBuzz}
-            onVipBackToVoting={() => handleVipReturn(true)}
-            onVipBackToLobby={() => handleVipReturn(false)}
-          />
+          {isPlayerInActiveGame(room, me.id) ? (
+            <ActivePlayerModule
+              room={room}
+              me={me}
+              minigameId={room.activeMinigameId}
+              onBuzz={handleShellBuzz}
+              onVipBackToVoting={() => handleVipReturn(true)}
+              onVipBackToLobby={() => handleVipReturn(false)}
+            />
+          ) : (
+            <div className="w-full max-w-md mx-auto arcade-panel rounded-3xl p-6 text-center flex flex-col items-center gap-3 animate-pop-in">
+              <span className="rounded-full bg-[#4EA8FF]/20 border border-[#4EA8FF]/45 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#9AD0FF]">
+                👀 Spectator Mode
+              </span>
+              <h2 className="font-display text-2xl font-bold text-white m-0">
+                Watching {MINIGAME_MAP[room.activeMinigameId].title}
+              </h2>
+              <p className="text-xs text-[#C7C2E6] m-0">
+                You joined mid-match — you&apos;ll jump right in on the next game! Send live
+                reactions to the TV while you watch:
+              </p>
+              <div className="mt-2 w-full">
+                <PhoneReactionBar />
+              </div>
+            </div>
+          )}
+
+          {activeGameFinished && (
+            <div className="w-full max-w-md mx-auto">
+              <PhoneReactionBar compact />
+            </div>
+          )}
         </main>
       )}
+
+      {room.phase !== 'in_game' && (
+        <div className="w-full max-w-md mx-auto pt-2">
+          <PhoneReactionBar compact />
+        </div>
+      )}
+
+      <ConfettiOverlay active={room.phase === 'session_over' || activeGameFinished} />
 
       {showLeaderboardModal && (
         <div
@@ -869,6 +928,7 @@ export function JoinPage({ initialCode = '', onNavigate }: JoinPageProps) {
               compact
               showModeTabs
               showHistory
+              defaultTab={hasAnyLeaderboardData ? 'current' : 'hall_of_fame'}
             />
           </div>
         </div>

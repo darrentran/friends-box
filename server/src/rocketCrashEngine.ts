@@ -35,6 +35,7 @@ export class RocketCrashGame implements ManagedMinigameEngine {
   private readonly rng: () => number;
   private readonly now: () => number;
   private readonly onStateChange?: () => void;
+  private readonly timerMultiplier: number;
   private readonly players = new Map<string, RocketPlayerState>();
 
   private phase: RocketCrashState['phase'] = 'mode_select';
@@ -54,13 +55,16 @@ export class RocketCrashGame implements ManagedMinigameEngine {
   private phaseDurationMs = 0;
   private winnerIds: string[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private pendingNext: (() => void) | null = null;
   private flightInterval: ReturnType<typeof setInterval> | null = null;
+  private emptyFinishTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
 
   constructor(players: Player[], options: EngineCallbacks = {}) {
     this.rng = options.rng ?? Math.random;
     this.now = options.now ?? Date.now;
     this.onStateChange = options.onStateChange;
+    this.timerMultiplier = options.timerMultiplier ?? 1;
 
     for (const p of players) {
       this.players.set(p.id, {
@@ -89,7 +93,7 @@ export class RocketCrashGame implements ManagedMinigameEngine {
     if (this.mode === 'turbo_knockout') {
       if (this.roundNumber <= 1) return Math.min(bankroll, 200);
       if (this.roundNumber === 2) return Math.min(bankroll, 400);
-      return Math.max(10, Math.ceil(bankroll * 0.5));
+      return Math.min(bankroll, Math.max(10, Math.ceil(bankroll * 0.5)));
     }
     return Math.min(bankroll, 50);
   }
@@ -109,9 +113,14 @@ export class RocketCrashGame implements ManagedMinigameEngine {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingNext = null;
     if (this.flightInterval) {
       clearInterval(this.flightInterval);
       this.flightInterval = null;
+    }
+    if (this.emptyFinishTimer) {
+      clearTimeout(this.emptyFinishTimer);
+      this.emptyFinishTimer = null;
     }
   }
 
@@ -121,10 +130,42 @@ export class RocketCrashGame implements ManagedMinigameEngine {
     this.phaseStartedAt = now;
     this.phaseDurationMs = ms;
     this.phaseEndsAt = now + ms;
+    this.pendingNext = fn;
     this.timer = setTimeout(() => {
       if (this.disposed) return;
-      fn();
+      const next = this.pendingNext;
+      this.pendingNext = null;
+      next?.();
     }, ms);
+  }
+
+  skipRound(): void {
+    if (this.disposed || this.phase === 'game_over') return;
+    if (this.phase === 'mode_select') {
+      this.startSelectedMode(this.mode);
+      return;
+    }
+    if (this.phase === 'flying') {
+      this.crashRocket();
+      return;
+    }
+    const next = this.pendingNext;
+    this.clearTimers();
+    next?.();
+  }
+
+  private checkEmptyRocketFinish(): void {
+    if (this.phase !== 'flying' || this.emptyFinishTimer) return;
+    const anyRiding = Array.from(this.players.values()).some((p) => p.status === 'riding');
+    if (!anyRiding) {
+      // Everyone bailed — resolve shortly so the lobby doesn't wait 15s watching an empty rocket!
+      this.emptyFinishTimer = setTimeout(() => {
+        this.emptyFinishTimer = null;
+        if (!this.disposed && this.phase === 'flying') {
+          this.crashRocket();
+        }
+      }, 1200);
+    }
   }
 
   private emit(): void {
@@ -195,7 +236,7 @@ export class RocketCrashGame implements ManagedMinigameEngine {
       return;
     }
 
-    this.schedule(10_000, () => this.launchRocket());
+    this.schedule(Math.round(10_000 * this.timerMultiplier), () => this.launchRocket());
     this.emit();
   }
 
@@ -214,6 +255,7 @@ export class RocketCrashGame implements ManagedMinigameEngine {
         multiplier: locked,
         profit: 0,
       });
+      this.checkEmptyRocketFinish();
       return;
     }
 
@@ -229,6 +271,7 @@ export class RocketCrashGame implements ManagedMinigameEngine {
       multiplier: locked,
       profit,
     });
+    this.checkEmptyRocketFinish();
   }
 
   private launchRocket(): void {
@@ -267,11 +310,12 @@ export class RocketCrashGame implements ManagedMinigameEngine {
           p.status === 'riding' &&
           p.autoBailAt !== null &&
           p.autoBailAt <= this.currentMultiplier &&
-          p.autoBailAt < this.secretCrashPoint
+          p.autoBailAt <= this.secretCrashPoint
         ) {
           this.bailOutPlayer(p, p.autoBailAt);
         }
       }
+      this.checkEmptyRocketFinish();
 
       if (mult >= this.secretCrashPoint) {
         this.crashRocket();

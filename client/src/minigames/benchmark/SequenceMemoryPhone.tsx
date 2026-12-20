@@ -15,6 +15,31 @@ interface SequenceMemoryPhoneProps {
 
 const MAX_LIVES = 3;
 
+const PAD_FREQS = [261.6, 293.7, 329.6, 392.0, 440.0, 523.3, 587.3, 659.3, 784.0];
+
+function playPadTone(tileIdx: number) {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = PAD_FREQS[tileIdx % PAD_FREQS.length] ?? 440;
+    const t = ctx.currentTime;
+    gain.gain.setValueAtTime(0.14, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.2);
+    setTimeout(() => ctx.close().catch(() => {}), 260);
+  } catch {
+    // Ignore autoplay restrictions
+  }
+}
+
 export function SequenceMemoryPhone({ game, me }: SequenceMemoryPhoneProps) {
   const [level, setLevel] = useState(1);
   const [bestCleared, setBestCleared] = useState(0);
@@ -65,6 +90,7 @@ export function SequenceMemoryPhone({ game, me }: SequenceMemoryPhoneProps) {
       timers.push(
         window.setTimeout(() => {
           setLitTile(tile);
+          playPadTone(tile);
         }, cursor)
       );
       cursor += onMs;
@@ -109,7 +135,7 @@ export function SequenceMemoryPhone({ game, me }: SequenceMemoryPhoneProps) {
 
     const expected = sequence[stepIndex];
     if (tileIdx === expected) {
-      playSfx('click');
+      playPadTone(tileIdx);
       vibrate(15);
       setTappedTile(tileIdx);
       window.setTimeout(() => setTappedTile((cur) => (cur === tileIdx ? null : cur)), 170);

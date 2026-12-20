@@ -24,6 +24,16 @@ import { SongBlitzHostView, SongBlitzPlayerView } from './SongBlitzGame';
 import { HigherLowerHostView, HigherLowerPlayerView } from './HigherLowerGame';
 import { ColorMatchHostView, ColorMatchPlayerView } from './ColorMatchGame';
 import { GarticPhoneHostView, GarticPhonePlayerView } from './GarticPhoneGame';
+import { BluffBoxHostView, BluffBoxPlayerView } from './BluffBoxGame';
+import { VibeCheckHostView, VibeCheckPlayerView } from './VibeCheckGame';
+import {
+  TriviaShowdownHostView,
+  TriviaShowdownPlayerView,
+} from './TriviaShowdownGame';
+import {
+  KnockoutArenaHostView,
+  KnockoutArenaPlayerView,
+} from './KnockoutArenaGame';
 
 export interface MinigameModule {
   HostView: ComponentType<HostMinigameProps>;
@@ -31,7 +41,7 @@ export interface MinigameModule {
 }
 
 /**
- * Plug-and-play minigame registry covering all 17 playable minigames.
+ * Plug-and-play minigame registry covering all 25 playable minigames.
  */
 export const MINIGAME_MODULES: Record<MinigameId, MinigameModule> = {
   'word-chain': {
@@ -117,5 +127,21 @@ export const MINIGAME_MODULES: Record<MinigameId, MinigameModule> = {
   'gartic-phone': {
     HostView: GarticPhoneHostView,
     PlayerView: GarticPhonePlayerView,
+  },
+  'bluff-box': {
+    HostView: BluffBoxHostView,
+    PlayerView: BluffBoxPlayerView,
+  },
+  'vibe-check': {
+    HostView: VibeCheckHostView,
+    PlayerView: VibeCheckPlayerView,
+  },
+  'trivia-showdown': {
+    HostView: TriviaShowdownHostView,
+    PlayerView: TriviaShowdownPlayerView,
+  },
+  'knockout-arena': {
+    HostView: KnockoutArenaHostView,
+    PlayerView: KnockoutArenaPlayerView,
   },
 };

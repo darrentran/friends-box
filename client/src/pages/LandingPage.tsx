@@ -23,11 +23,11 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
   }
 
   return (
-    <div className="arcade-backdrop min-h-[100dvh] flex flex-col items-center justify-center px-4 py-10 safe-bottom relative">
-      <div className="absolute top-4 right-4 z-20">
+    <div className="arcade-backdrop min-h-[100dvh] flex flex-col items-center px-4 py-4 sm:py-8 safe-bottom relative">
+      <header className="w-full max-w-5xl flex justify-end mb-4 sm:mb-6 z-20 shrink-0">
         <AudioControls />
-      </div>
-      <main className="w-full max-w-3xl flex flex-col items-center text-center">
+      </header>
+      <main className="w-full max-w-3xl flex-1 flex flex-col items-center justify-center text-center pb-6">
         <Logo size="lg" stacked />
 
         <h1 className="font-display text-2xl sm:text-4xl font-bold text-white mt-6 mb-2 leading-tight">

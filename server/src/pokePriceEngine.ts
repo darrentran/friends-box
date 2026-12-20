@@ -122,6 +122,18 @@ export class PokePriceGame {
   }
 
   private toPublicItem(item: PokePriceCatalogItem): PokePricePublicItem {
+    const sym = this.currency === 'CAD' ? 'CA$' : '$';
+    const p = item.marketPrice;
+    const priceBracketHint =
+      p < 35
+        ? `Under ${sym}35`
+        : p < 100
+          ? `${sym}35 – ${sym}100`
+          : p < 275
+            ? `${sym}100 – ${sym}275`
+            : p < 700
+              ? `${sym}275 – ${sym}700`
+              : `Over ${sym}700`;
     return {
       productId: item.productId,
       name: item.name,
@@ -130,25 +142,38 @@ export class PokePriceGame {
       kind: item.kind,
       imageUrl: item.imageUrl,
       subtitle: item.subtitle,
+      priceBracketHint,
       source: item.source,
     };
   }
+
+  private pendingNext: (() => void) | null = null;
 
   private clearTimer(): void {
     if (this.timer !== null) {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingNext = null;
   }
 
   private scheduleNext(delayMs: number, fn: () => void): void {
     this.clearTimer();
     if (this.disposed || delayMs <= 0) return;
+    this.pendingNext = fn;
     this.timer = setTimeout(() => {
       this.timer = null;
+      this.pendingNext = null;
       if (!this.disposed) fn();
     }, delayMs);
     this.timer.unref?.();
+  }
+
+  skipCurrentRound(): void {
+    if (this.disposed || !this.pendingNext) return;
+    const fn = this.pendingNext;
+    this.clearTimer();
+    fn();
   }
 
   dispose(): void {

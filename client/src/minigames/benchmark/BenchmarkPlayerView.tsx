@@ -67,7 +67,9 @@ export function BenchmarkPlayerView({
       <div className="flex flex-col gap-1.5">
         <div className="rounded-2xl bg-[#1D1938]/95 border border-white/12 px-3.5 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <MinigameIcon id={game.kind} size={22} />
+            <span className="shrink-0 inline-flex">
+              <MinigameIcon id={game.kind} size={22} />
+            </span>
             <span className="font-display text-sm text-white truncate">
               {meta.title}
             </span>

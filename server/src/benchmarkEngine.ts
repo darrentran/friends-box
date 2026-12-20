@@ -1,6 +1,7 @@
 import {
   TYPING_PASSAGES,
   evaluateTypingSubmission,
+  generateTypingWordStream,
   type BenchmarkKind,
   type BenchmarkPhase,
   type BenchmarkPlayerState,
@@ -82,12 +83,14 @@ export class BenchmarkGame {
     this.seed = Math.floor(this.rng() * 0x7ffffffe) + 1;
     this.passage =
       kind === 'typing-test'
-        ? TYPING_PASSAGES[
-            Math.min(
-              TYPING_PASSAGES.length - 1,
-              Math.floor(this.rng() * TYPING_PASSAGES.length)
-            )
-          ]
+        ? this.rng() < 0.65
+          ? TYPING_PASSAGES[
+              Math.min(
+                TYPING_PASSAGES.length - 1,
+                Math.floor(this.rng() * TYPING_PASSAGES.length)
+              )
+            ]
+          : generateTypingWordStream(this.rng, 19)
         : null;
 
     const t = this.now();
@@ -135,21 +138,33 @@ export class BenchmarkGame {
     };
   }
 
+  private pendingNext: (() => void) | null = null;
+
   private clearTimer(): void {
     if (this.timer !== null) {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingNext = null;
   }
 
   private scheduleNext(delayMs: number, fn: () => void): void {
     this.clearTimer();
     if (this.disposed || delayMs <= 0) return;
+    this.pendingNext = fn;
     this.timer = setTimeout(() => {
       this.timer = null;
+      this.pendingNext = null;
       if (!this.disposed) fn();
     }, delayMs);
     this.timer.unref?.();
+  }
+
+  skipCurrentRound(): void {
+    if (this.disposed || !this.pendingNext) return;
+    const fn = this.pendingNext;
+    this.clearTimer();
+    fn();
   }
 
   dispose(): void {
@@ -419,13 +434,16 @@ export class BenchmarkGame {
     }
 
     const t = this.now();
-    const maxElapsed = Math.max(1000, t - this.phaseStartedAt + 500);
-    const safeElapsed = Math.max(
-      1000,
-      Math.min(maxElapsed, Math.round(payload.elapsedMs || maxElapsed))
+    const typed = String(payload.typedText ?? '').slice(0, this.passage.length + 32);
+    const serverElapsed = Math.max(1000, t - this.phaseStartedAt);
+    // Prevent spoofed/paste 1000ms submits (hard ceiling ~280 WPM = ~23.3 chars/sec)
+    const minPlausibleMs = Math.max(1000, Math.round((typed.length / 23.5) * 1000));
+    const clientElapsed = Number.isFinite(payload.elapsedMs) ? Math.round(payload.elapsedMs) : serverElapsed;
+    const safeElapsed = Math.min(
+      this.typingDurationMs,
+      Math.max(serverElapsed, minPlausibleMs, clientElapsed)
     );
 
-    const typed = String(payload.typedText ?? '').slice(0, this.passage.length + 32);
     const evalResult = evaluateTypingSubmission(this.passage, typed, safeElapsed);
 
     player.bestMetric = evalResult.netWpm;

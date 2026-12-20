@@ -5,6 +5,7 @@ import { AvatarArt } from '../components/AvatarArt';
 import {
   HostGameOverPodium,
   HostGameTopBar,
+  PhoneTimerPill,
   emitMinigameAction,
   emitMinigamePlayAgain,
   useCountdownMs,
@@ -52,6 +53,11 @@ function StaticStrokesCanvas({ strokes }: { strokes: DrawStroke[] }) {
     ctx.fillStyle = '#FFFDF7';
     ctx.fillRect(0, 0, c.width, c.height);
     for (const s of strokes) {
+      if (s.isFill) {
+        ctx.fillStyle = s.color;
+        ctx.fillRect(0, 0, c.width, c.height);
+        continue;
+      }
       if (s.points.length === 0) continue;
       ctx.strokeStyle = s.color;
       ctx.lineWidth = s.size;
@@ -59,8 +65,12 @@ function StaticStrokesCanvas({ strokes }: { strokes: DrawStroke[] }) {
       ctx.lineJoin = 'round';
       ctx.beginPath();
       ctx.moveTo(s.points[0][0] * c.width, s.points[0][1] * c.height);
-      for (let i = 1; i < s.points.length; i++) {
-        ctx.lineTo(s.points[i][0] * c.width, s.points[i][1] * c.height);
+      if (s.points.length === 1) {
+        ctx.lineTo(s.points[0][0] * c.width + 0.5, s.points[0][1] * c.height + 0.5);
+      } else {
+        for (let i = 1; i < s.points.length; i++) {
+          ctx.lineTo(s.points[i][0] * c.width, s.points[i][1] * c.height);
+        }
       }
       ctx.stroke();
     }
@@ -74,6 +84,103 @@ function StaticStrokesCanvas({ strokes }: { strokes: DrawStroke[] }) {
       className="w-full aspect-[600/380] rounded-2xl border-2 border-[#8B5CF6]/50 bg-[#FFFDF7]"
     />
   );
+}
+
+function downloadChainPng(book: {
+  ownerName: string;
+  steps: Array<{
+    kind: string;
+    authorName: string;
+    text?: string;
+    strokes?: DrawStroke[];
+  }>;
+}) {
+  const W = 720;
+  const H = 640;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+  if (!ctx) return;
+
+  // Card backdrop
+  ctx.fillStyle = '#181432';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#8B5CF6';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(10, 10, W - 20, H - 20);
+
+  // Header
+  ctx.fillStyle = '#FFC947';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${book.ownerName}'s Gartic Phone Chain`, W / 2, 54);
+
+  // Step 1 Prompt
+  const s0 = book.steps[0];
+  if (s0) {
+    ctx.fillStyle = '#C4B5FD';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(`1. ORIGINAL PROMPT (${s0.authorName})`, W / 2, 92);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText(`"${s0.text ?? ''}"`, W / 2, 122);
+  }
+
+  // Step 2 Drawing
+  const s1 = book.steps[1];
+  const dx = 60;
+  const dy = 148;
+  const dw = 600;
+  const dh = 360;
+  ctx.fillStyle = '#FFFDF7';
+  ctx.fillRect(dx, dy, dw, dh);
+  if (s1?.strokes) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(dx, dy, dw, dh);
+    ctx.clip();
+    for (const s of s1.strokes) {
+      if (s.isFill) {
+        ctx.fillStyle = s.color;
+        ctx.fillRect(dx, dy, dw, dh);
+        continue;
+      }
+      if (s.points.length === 0) continue;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.size;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(dx + s.points[0][0] * dw, dy + s.points[0][1] * dh);
+      for (let i = 1; i < s.points.length; i++) {
+        ctx.lineTo(dx + s.points[i][0] * dw, dy + s.points[i][1] * dh);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (s1) {
+    ctx.fillStyle = '#FFC947';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText(`2. DRAWN BY ${s1.authorName.toUpperCase()}`, W / 2, 530);
+  }
+
+  // Step 3 Guess
+  const s2 = book.steps[2];
+  if (s2) {
+    ctx.fillStyle = '#2CEAA3';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillText(`3. GUESSED BY ${s2.authorName.toUpperCase()}`, W / 2, 566);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText(`"${s2.text ?? ''}"`, W / 2, 598);
+  }
+
+  const a = document.createElement('a');
+  a.download = `gartic-chain-${book.ownerName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+  a.href = c.toDataURL('image/png');
+  a.click();
 }
 
 export function GarticPhoneHostView({
@@ -164,10 +271,45 @@ export function GarticPhoneHostView({
                   {currentBook.ownerName}&apos;s Telephone Chain
                 </div>
               </div>
-              <span className="rounded-full bg-[#FFC947]/20 border border-[#FFC947]/50 px-3 py-1 text-xs font-extrabold text-[#FFC947]">
-                😂 {currentBook.votes} {currentBook.votes === 1 ? 'Vote' : 'Votes'}
-              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadChainPng(currentBook)}
+                  className="btn-tactile btn-secondary rounded-xl px-3 py-1 text-xs font-extrabold text-[#2CEAA3]"
+                >
+                  📥 Save Chain PNG
+                </button>
+                <span className="rounded-full bg-[#FFC947]/20 border border-[#FFC947]/50 px-3 py-1 text-xs font-extrabold text-[#FFC947]">
+                  😂 {currentBook.votes} {currentBook.votes === 1 ? 'Vote' : 'Votes'}
+                </span>
+              </div>
             </div>
+
+            {game.totalBooks > 6 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {game.books.map((b, idx) => {
+                  const isCurrent = idx === game.revealBookIndex;
+                  const isVisited = idx < game.revealBookIndex;
+                  return (
+                    <button
+                      key={b.bookId}
+                      type="button"
+                      title={`${b.ownerName}'s Chain`}
+                      onClick={() => emitMinigameAction('jump_book', { index: idx })}
+                      className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-extrabold border transition-all cursor-pointer ${
+                        isCurrent
+                          ? 'bg-[#FFC947] text-[#17122B] border-[#FFC947] scale-105'
+                          : isVisited
+                            ? 'bg-[#8B5CF6]/25 border-[#8B5CF6]/55 text-[#E9D5FF] hover:bg-[#8B5CF6]/40'
+                            : 'bg-white/6 border-white/15 text-[#9A93C2] hover:bg-white/15'
+                      }`}
+                    >
+                      #{idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-[1fr_1.4fr_1fr] gap-4 items-center">
               {/* Step 1: Original Prompt */}
@@ -265,6 +407,11 @@ export function GarticPhonePlayerView({
     ctx.fillRect(0, 0, c.width, c.height);
     const all = extra ? [...list, extra] : list;
     for (const s of all) {
+      if (s.isFill) {
+        ctx.fillStyle = s.color;
+        ctx.fillRect(0, 0, c.width, c.height);
+        continue;
+      }
       if (s.points.length === 0) continue;
       ctx.strokeStyle = s.color;
       ctx.lineWidth = s.size;
@@ -272,8 +419,12 @@ export function GarticPhonePlayerView({
       ctx.lineJoin = 'round';
       ctx.beginPath();
       ctx.moveTo(s.points[0][0] * c.width, s.points[0][1] * c.height);
-      for (let i = 1; i < s.points.length; i++) {
-        ctx.lineTo(s.points[i][0] * c.width, s.points[i][1] * c.height);
+      if (s.points.length === 1) {
+        ctx.lineTo(s.points[0][0] * c.width + 0.5, s.points[0][1] * c.height + 0.5);
+      } else {
+        for (let i = 1; i < s.points.length; i++) {
+          ctx.lineTo(s.points[i][0] * c.width, s.points[i][1] * c.height);
+        }
       }
       ctx.stroke();
     }
@@ -282,6 +433,27 @@ export function GarticPhonePlayerView({
   useEffect(() => {
     if (game?.phase === 'draw') redraw(strokes, null);
   }, [strokes, game?.phase]);
+
+  const remainingMs = useCountdownMs(game?.phaseEndsAt ?? 0, game?.serverNow ?? Date.now());
+  const autoSubPhaseRef = useRef<string>('');
+
+  // Auto-submit draft text or strokes right before phase timeout so masterpieces are never lost!
+  useEffect(() => {
+    if (!game || !myState || myState.submittedCurrentPhase) return;
+    if (remainingMs <= 0 || remainingMs > 400) return;
+    const key = `${game.phase}-${game.phaseStartedAt}`;
+    if (autoSubPhaseRef.current === key) return;
+    if (game.phase === 'write' && text.trim()) {
+      autoSubPhaseRef.current = key;
+      emitMinigameAction('submit_prompt', { text });
+    } else if (game.phase === 'draw' && strokes.length > 0) {
+      autoSubPhaseRef.current = key;
+      emitMinigameAction('submit_drawing', { strokes });
+    } else if (game.phase === 'guess' && text.trim()) {
+      autoSubPhaseRef.current = key;
+      emitMinigameAction('submit_guess', { text });
+    }
+  }, [game?.phase, game?.phaseStartedAt, myState?.submittedCurrentPhase, remainingMs, text, strokes]);
 
   if (!game || !myState) return null;
 
@@ -316,8 +488,9 @@ export function GarticPhonePlayerView({
 
   return (
     <div className="w-full max-w-md mx-auto flex flex-col gap-3">
-      <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between text-xs font-extrabold">
+      <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between text-xs font-extrabold gap-2">
         <span className="text-[#8B5CF6]">📞 GARTIC PHONE • {game.phase.toUpperCase()}</span>
+        <PhoneTimerPill phaseEndsAt={game.phaseEndsAt} serverNow={game.serverNow} />
       </div>
 
       {game.phase === 'write' &&
@@ -348,9 +521,15 @@ export function GarticPhonePlayerView({
               <button
                 type="button"
                 onClick={() =>
-                  setText(
-                    FUN_RANDOM_PROMPTS[Math.floor(Math.random() * FUN_RANDOM_PROMPTS.length)]
-                  )
+                  emitMinigameAction('random_prompt', {}, (res) => {
+                    if (res.ok && typeof res.data?.text === 'string') {
+                      setText(res.data.text);
+                    } else {
+                      setText(
+                        FUN_RANDOM_PROMPTS[Math.floor(Math.random() * FUN_RANDOM_PROMPTS.length)]
+                      );
+                    }
+                  })
                 }
                 className="btn-tactile btn-secondary rounded-2xl px-4 py-3 text-xs"
               >
@@ -414,6 +593,13 @@ export function GarticPhonePlayerView({
                 activeStrokeRef.current = null;
                 setStrokes((prev) => [...prev, done]);
               }}
+              onPointerCancel={() => {
+                if (!drawingRef.current || !activeStrokeRef.current) return;
+                drawingRef.current = false;
+                const done = activeStrokeRef.current;
+                activeStrokeRef.current = null;
+                setStrokes((prev) => [...prev, done]);
+              }}
               className="w-full aspect-[600/380] rounded-2xl border-2 border-[#8B5CF6]/50 bg-[#FFFDF7] touch-none cursor-crosshair"
             />
 
@@ -431,41 +617,70 @@ export function GarticPhonePlayerView({
               ))}
             </div>
 
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex gap-1">
-                {[4, 8, 16].map((sz) => (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1">
+                  {[4, 8, 16].map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setSize(sz)}
+                      className={`rounded-lg px-2 py-1 text-[11px] font-bold border cursor-pointer ${
+                        size === sz
+                          ? 'bg-[#FFC947] text-[#17122B] border-[#FFC947]'
+                          : 'bg-white/10 text-white border-white/15'
+                      }`}
+                    >
+                      {sz === 4 ? 'S' : sz === 8 ? 'M' : 'L'}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1">
                   <button
-                    key={sz}
                     type="button"
-                    onClick={() => setSize(sz)}
-                    className={`rounded-lg px-2 py-1 text-[11px] font-bold border cursor-pointer ${
-                      size === sz
-                        ? 'bg-[#FFC947] text-[#17122B] border-[#FFC947]'
-                        : 'bg-white/10 text-white border-white/15'
-                    }`}
+                    onClick={() => {
+                      const lastFill = [...strokes].reverse().find((s) => s.isFill);
+                      setColor(lastFill?.color ?? '#FFFDF7');
+                      setSize(16);
+                    }}
+                    title="Eraser"
+                    className="rounded-lg px-2 py-1 text-[11px] font-bold border cursor-pointer bg-white/10 text-white border-white/15"
                   >
-                    {sz === 4 ? 'S' : sz === 8 ? 'M' : 'L'}
+                    🧽
                   </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setStrokes((prev) => prev.slice(0, -1))}
-                  className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white border border-white/15 cursor-pointer"
-                >
-                  Undo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStrokes([])}
-                  className="rounded-lg bg-[#FF5C8A]/25 px-2.5 py-1 text-[11px] font-bold text-[#FFC2D3] border border-[#FF5C8A]/45 cursor-pointer"
-                >
-                  Clear
-                </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setStrokes((prev) => [
+                        ...prev,
+                        { id: `fill-${Date.now()}`, color, size: 6, points: [], isFill: true },
+                      ])
+                    }
+                    title="Fill canvas background"
+                    className="rounded-lg bg-white/10 px-2 py-1 text-[11px] font-bold text-white border border-white/15 cursor-pointer"
+                  >
+                    🪣
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStrokes((prev) => prev.slice(0, -1))}
+                    className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white border border-white/15 cursor-pointer"
+                  >
+                    Undo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStrokes([])}
+                    className="rounded-lg bg-[#FF5C8A]/25 px-2.5 py-1 text-[11px] font-bold text-[#FFC2D3] border border-[#FF5C8A]/45 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => emitMinigameAction('submit_drawing', { strokes })}
-                className="btn-tactile btn-primary-mint rounded-xl px-4 py-2 text-xs"
+                className="btn-tactile btn-primary-mint w-full rounded-xl py-2.5 text-sm"
               >
                 DONE ✓
               </button>
@@ -497,9 +712,9 @@ export function GarticPhonePlayerView({
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder="Describe what you see…"
-                className="flex-1 rounded-2xl bg-[#14112B] border-2 border-white/15 focus:border-[#2CEAA3] focus:outline-none px-4 py-3 text-base font-bold text-white"
+                className="flex-1 min-w-0 rounded-2xl bg-[#14112B] border-2 border-white/15 focus:border-[#2CEAA3] focus:outline-none px-4 py-3 text-base font-bold text-white"
               />
-              <button type="submit" className="btn-tactile btn-primary-mint rounded-2xl px-5 py-3 text-sm">
+              <button type="submit" className="btn-tactile btn-primary-mint shrink-0 rounded-2xl px-5 py-3 text-sm">
                 Send
               </button>
             </div>
@@ -508,40 +723,52 @@ export function GarticPhonePlayerView({
 
       {game.phase === 'reveal' && (
         <div className="arcade-panel rounded-3xl p-4 flex flex-col gap-2.5">
-          <div className="text-center font-display text-lg font-bold text-white">
-            😂 Vote for the Funniest Chain!
-          </div>
-          {game.books.map((b) => {
-            const voted = myState.votedBookId === b.bookId;
-            return (
-              <button
-                key={b.bookId}
-                type="button"
-                onClick={() => emitMinigameAction('vote_book', { bookId: b.bookId })}
-                className={`w-full text-left rounded-2xl px-4 py-3 border-2 flex items-center justify-between gap-2 cursor-pointer ${
-                  voted
-                    ? 'bg-[#FFC947]/20 border-[#FFC947] text-white'
-                    : 'bg-[#16132E] border-white/10 text-[#C7C2E6]'
-                }`}
-              >
-                <span className="font-bold text-sm truncate">
-                  {b.ownerName}&apos;s Chain ({b.steps[0]?.text ?? '…'})
-                </span>
-                <span className="font-display font-bold text-sm text-[#FFC947] shrink-0">
-                  {b.votes} {voted ? '✓' : ''}
-                </span>
-              </button>
-            );
-          })}
           {me.isVip && (
             <button
               type="button"
               onClick={() => emitMinigameAction('next_book')}
-              className="btn-tactile btn-primary-gold w-full rounded-2xl py-3 text-sm mt-1"
+              className="btn-tactile btn-primary-gold w-full rounded-2xl py-3 text-sm"
             >
-              {game.revealBookIndex + 1 < game.totalBooks ? 'Next Chain →' : 'Crown Winner 🏆'}
+              {game.revealBookIndex + 1 < game.totalBooks
+                ? 'Next Chain →'
+                : 'Finish & Crown Winner 🏆'}
             </button>
           )}
+          <div className="text-center font-display text-lg font-bold text-white">
+            😂 Vote for the Funniest Chain!
+          </div>
+          <div className="flex flex-col gap-2 max-h-[48dvh] overflow-y-auto pr-1">
+            {game.books.map((b, idx) => {
+              const voted = myState.votedBookId === b.bookId;
+              const revealedYet = idx <= game.revealBookIndex;
+              return (
+                <button
+                  key={b.bookId}
+                  type="button"
+                  disabled={!revealedYet}
+                  onClick={() => {
+                    if (!revealedYet) return;
+                    emitMinigameAction('vote_book', { bookId: b.bookId });
+                  }}
+                  className={`w-full text-left rounded-2xl px-4 py-3 border-2 flex items-center justify-between gap-2 ${
+                    !revealedYet
+                      ? 'bg-[#131026] border-white/8 text-[#7E78A6] opacity-55 cursor-not-allowed'
+                      : voted
+                        ? 'bg-[#FFC947]/20 border-[#FFC947] text-white cursor-pointer'
+                        : 'bg-[#16132E] border-white/10 text-[#C7C2E6] cursor-pointer'
+                  }`}
+                >
+                  <span className="font-bold text-sm truncate">
+                    #{idx + 1} {b.ownerName}&apos;s Chain{' '}
+                    {revealedYet ? `(${b.steps[0]?.text ?? '…'})` : '(🔒 Reveal on TV)'}
+                  </span>
+                  <span className="font-display font-bold text-sm text-[#FFC947] shrink-0">
+                    {b.votes} {voted ? '✓' : ''}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

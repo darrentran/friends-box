@@ -29,10 +29,14 @@ export interface ManagedMinigameEngine {
   getState(): unknown;
   getPrivateState?(playerId: string): MinigamePrivateState | null;
   getCompletionOutcome(): MinigameCompletionOutcome | null;
+  /** Optional host round-skip hook to advance stalled/long rounds immediately */
+  skipRound?(): void;
 }
 
 export interface EngineCallbacks {
   rng?: () => number;
   now?: () => number;
   onStateChange?: () => void;
+  /** Timer multiplier from RoomSettings: chill=1.45, normal=1, turbo=0.75 */
+  timerMultiplier?: number;
 }

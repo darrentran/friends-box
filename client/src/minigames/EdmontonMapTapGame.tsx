@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  EdmontonTapPack,
   EdmontonTapPlayerState,
   EdmontonTapState,
 } from '@friends-box/shared';
 import { AvatarArt } from '../components/AvatarArt';
 import { MinigameIcon } from '../components/MinigameIcon';
+import { FullscreenToggleButton } from '../components/PartyEffects';
 import { getSocket } from '../lib/socket';
 import { playSfx } from '../lib/audio';
 import type {
@@ -83,6 +85,11 @@ export function EdmontonTapHostView({
     getSocket().emit('edmonton_tap:play_again');
   }
 
+  function handleSelectPack(pack: EdmontonTapPack) {
+    playSfx('click');
+    getSocket().emit('edmonton_tap:set_pack', { pack });
+  }
+
   if (!game) {
     return (
       <div className="w-full max-w-4xl mx-auto arcade-panel rounded-3xl p-8 text-center">
@@ -95,6 +102,7 @@ export function EdmontonTapHostView({
   const timerSec = Math.ceil(remainingMs / 1000);
   const reveal = game.lastReveal;
   const lockedCount = game.players.filter((p) => p.lockedInCurrentRound).length;
+  const isDense = game.players.length > 8;
 
   return (
     <div className="w-full max-w-6xl mx-auto flex flex-col gap-4 sm:gap-5 animate-pop-in">
@@ -111,7 +119,7 @@ export function EdmontonTapHostView({
             </span>
           )}
           <span className="rounded-full bg-[#242044] border border-white/12 px-3 py-1 text-[11px] font-semibold text-[#B9B4D9]">
-            Edmonton, AB • Roads Only
+            {game.pack === 'global' ? 'World & Canada • Roads Only' : 'Edmonton, AB • Roads Only'}
           </span>
         </div>
 
@@ -131,6 +139,35 @@ export function EdmontonTapHostView({
             Lobby
           </button>
         </div>
+      </div>
+
+      {/* Location Pack Switcher */}
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {(
+          [
+            { id: 'all', label: '🗺️ All YEG' },
+            { id: 'friends', label: "🏠 Friends' Houses" },
+            { id: 'food', label: '🍜 Food & Drinks' },
+            { id: 'landmarks', label: '🏛️ Landmarks' },
+            { id: 'global', label: '🌍 World & Canada' },
+          ] as const
+        ).map((p) => {
+          const active = (game.pack ?? 'all') === p.id;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => handleSelectPack(p.id)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold border transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#38BDF8] text-[#111827] border-[#38BDF8]'
+                  : 'bg-white/8 text-[#C7C2E6] border-white/15 hover:bg-white/15'
+              }`}
+            >
+              {p.label}
+            </button>
+          );
+        })}
       </div>
 
       {game.players.length === 0 ? (
@@ -270,8 +307,9 @@ export function EdmontonTapHostView({
           <EdmontonSlippyMap
             tileStyle="labeled"
             interactive={false}
-            initialCenter={{ lat: reveal.targetLat, lng: reveal.targetLng }}
-            initialZoom={11}
+            isGlobal={game.pack === 'global'}
+            initialCenter={game.pack === 'global' ? { lat: 28, lng: 0 } : undefined}
+            initialZoom={game.pack === 'global' ? 1.8 : 11}
             targetPin={{
               lat: reveal.targetLat,
               lng: reveal.targetLng,
@@ -281,31 +319,43 @@ export function EdmontonTapHostView({
             className="h-[320px] sm:h-[380px]"
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div
+            className={`grid ${
+              isDense
+                ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2'
+                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5'
+            }`}
+          >
             {reveal.guesses.map((g, idx) => (
               <div
                 key={g.playerId}
-                className={`rounded-2xl p-3 border flex items-center justify-between gap-2.5 animate-pop-in ${
+                className={`rounded-2xl border flex items-center justify-between gap-2 animate-pop-in ${
+                  isDense ? 'p-2' : 'p-3 gap-2.5'
+                } ${
                   idx === 0
                     ? 'bg-[#2CEAA3]/14 border-[#2CEAA3]/55'
                     : 'bg-[#171430]/90 border-white/10'
                 }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="font-display text-sm text-[#9A93C2] w-5">
+                <div className={`flex items-center min-w-0 ${isDense ? 'gap-2' : 'gap-2.5'}`}>
+                  <span className={`font-display text-[#9A93C2] shrink-0 ${isDense ? 'text-xs w-5' : 'text-sm w-5'}`}>
                     #{idx + 1}
                   </span>
-                  <AvatarArt avatarId={g.avatarId} size={32} className="rounded-xl shrink-0" />
+                  <AvatarArt
+                    avatarId={g.avatarId}
+                    size={isDense ? 26 : 32}
+                    className="rounded-xl shrink-0"
+                  />
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-white truncate">
+                    <div className={`font-bold text-white truncate ${isDense ? 'text-xs' : 'text-sm'}`}>
                       {g.playerName}
                     </div>
-                    <div className="text-[11px] font-bold text-[#7DD3FC]">
+                    <div className={`font-bold text-[#7DD3FC] truncate ${isDense ? 'text-[10px]' : 'text-[11px]'}`}>
                       {formatDistance(g.distanceKm)} away
                     </div>
                   </div>
                 </div>
-                <span className="font-display text-base text-[#2CEAA3] shrink-0">
+                <span className={`font-display text-[#2CEAA3] shrink-0 ${isDense ? 'text-sm' : 'text-base'}`}>
                   +{g.pointsAwarded}
                 </span>
               </div>
@@ -323,13 +373,20 @@ export function EdmontonTapHostView({
             {winners.length === 1
               ? `${winners[0].name} Knows Edmonton!`
               : winners.length > 1
-                ? `Tie Champions: ${winners.map((w) => w.name).join(' & ')}!`
+                ? `Tie Champions: ${
+                    winners.length > 3
+                      ? `${winners
+                          .slice(0, 3)
+                          .map((w) => w.name)
+                          .join(', ')} +${winners.length - 3} more`
+                      : winners.map((w) => w.name).join(' & ')
+                  }!`
                 : 'Match Complete!'}
           </h1>
 
           {winners.length > 0 && (
             <div className="flex flex-wrap items-center justify-center gap-4">
-              {winners.map((w) => (
+              {winners.slice(0, 6).map((w) => (
                 <div
                   key={w.playerId}
                   className="flex flex-col items-center gap-1.5 animate-pop-in"
@@ -350,25 +407,41 @@ export function EdmontonTapHostView({
             </div>
           )}
 
-          <div className="w-full max-w-2xl grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left mt-1">
+          <div
+            className={
+              isDense
+                ? 'w-full grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 text-left mt-1'
+                : 'w-full max-w-2xl grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left mt-1'
+            }
+          >
             {game.players.map((p, idx) => (
               <div
                 key={p.playerId}
-                className="rounded-2xl bg-[#16132E]/90 border border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-2"
+                className={`rounded-2xl bg-[#16132E]/90 border border-white/10 flex items-center justify-between gap-2 ${
+                  isDense ? 'px-2.5 py-2' : 'px-3.5 py-2.5'
+                }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="font-display text-sm text-[#9A93C2] w-6">#{idx + 1}</span>
-                  <AvatarArt avatarId={p.avatarId} size={32} className="rounded-lg shrink-0" />
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`font-display text-[#9A93C2] shrink-0 ${isDense ? 'text-xs w-5' : 'text-sm w-6'}`}>
+                    #{idx + 1}
+                  </span>
+                  <AvatarArt
+                    avatarId={p.avatarId}
+                    size={isDense ? 26 : 32}
+                    className="rounded-lg shrink-0"
+                  />
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-white truncate">{p.name}</div>
-                    <div className="text-[11px] text-[#9A93C2]">
+                    <div className={`font-bold text-white truncate ${isDense ? 'text-xs' : 'text-sm'}`}>
+                      {p.name}
+                    </div>
+                    <div className="text-[10px] text-[#9A93C2] truncate">
                       {p.roundsGuessed > 0
                         ? `Avg ${formatDistance(p.totalDistanceKm / p.roundsGuessed)}`
                         : 'No pins'}
                     </div>
                   </div>
                 </div>
-                <span className="font-display text-base text-[#FFC947] shrink-0">
+                <span className={`font-display text-[#FFC947] shrink-0 ${isDense ? 'text-sm' : 'text-base'}`}>
                   {p.score.toLocaleString()}
                 </span>
               </div>
@@ -431,6 +504,23 @@ export function EdmontonTapPlayerView({
     }
   }, [game?.phase, game?.roundNumber]);
 
+  // Auto-lock draftPin right before timer hits 0 so players tweaking a pin never get 0 pts!
+  useEffect(() => {
+    if (
+      game?.phase === 'pinning' &&
+      draftPin &&
+      !submitting &&
+      !game.players.find((p) => p.playerId === me.id)?.lockedInCurrentRound &&
+      remainingMs > 0 &&
+      remainingMs <= 350
+    ) {
+      setSubmitting(true);
+      getSocket().emit('edmonton_tap:submit', draftPin, () => {
+        setSubmitting(false);
+      });
+    }
+  }, [game?.phase, draftPin, submitting, remainingMs, me.id, game?.players]);
+
   if (!game) {
     return (
       <div className="w-full max-w-md mx-auto arcade-panel rounded-3xl p-6 text-center">
@@ -479,7 +569,7 @@ export function EdmontonTapPlayerView({
                 : 'YEG Map Tap'}
             </span>
           </div>
-          <div className="flex items-center gap-2.5 text-xs font-bold">
+          <div className="flex items-center gap-2 text-xs font-bold">
             {myState && (
               <span className="font-display text-sm text-[#FFC947] tabular-nums">
                 {myState.score} pts
@@ -494,6 +584,7 @@ export function EdmontonTapPlayerView({
                 {timerSec}s
               </span>
             )}
+            <FullscreenToggleButton />
           </div>
         </div>
 
@@ -557,15 +648,16 @@ export function EdmontonTapPlayerView({
                 <EdmontonSlippyMap
                   tileStyle="nolabels"
                   interactive
-                  initialCenter={EDMONTON_CENTER}
-                  initialZoom={11}
+                  isGlobal={game.pack === 'global'}
+                  initialCenter={game.pack === 'global' ? { lat: 28, lng: 0 } : EDMONTON_CENTER}
+                  initialZoom={game.pack === 'global' ? 1.8 : 11}
                   selectedPin={draftPin}
                   onSelectPin={(pin) => {
                     setDraftPin(pin);
                     setError(null);
                     vibrate(12);
                   }}
-                  className="h-[310px]"
+                  className="flex-1 min-h-[310px]"
                 />
 
                 {error && (
@@ -601,8 +693,9 @@ export function EdmontonTapPlayerView({
             <EdmontonSlippyMap
               tileStyle="labeled"
               interactive={false}
-              initialCenter={{ lat: reveal.targetLat, lng: reveal.targetLng }}
-              initialZoom={11}
+              isGlobal={game.pack === 'global'}
+              initialCenter={game.pack === 'global' ? { lat: 28, lng: 0 } : undefined}
+              initialZoom={game.pack === 'global' ? 1.8 : 11}
               targetPin={{
                 lat: reveal.targetLat,
                 lng: reveal.targetLng,

@@ -17,6 +17,7 @@ interface InternalPlayer extends PerceptlePlayerState {
 }
 
 const FRACTION_PRESETS: Array<{ label: string; num: number; den: number }> = [
+  // Sub-unit (< 1 bar length)
   { label: '1/6', num: 1, den: 6 },
   { label: '5/6', num: 5, den: 6 },
   { label: '1/3', num: 1, den: 3 },
@@ -29,14 +30,36 @@ const FRACTION_PRESETS: Array<{ label: string; num: number; den: number }> = [
   { label: '3/5', num: 3, den: 5 },
   { label: '2/7', num: 2, den: 7 },
   { label: '5/7', num: 5, den: 7 },
+  // Extended (> 1 bar length, up to 2x!)
+  { label: '5/4', num: 5, den: 4 },
+  { label: '4/3', num: 4, den: 3 },
+  { label: '7/5', num: 7, den: 5 },
+  { label: '3/2', num: 3, den: 2 },
+  { label: '8/5', num: 8, den: 5 },
+  { label: '5/3', num: 5, den: 3 },
+  { label: '7/4', num: 7, den: 4 },
+  { label: '11/6', num: 11, den: 6 },
 ];
+
+function scoreCurve(
+  err: number,
+  deadzone: number,
+  zeroAt: number,
+  power = 1.4
+): number {
+  if (!Number.isFinite(err) || err < 0) return 0;
+  if (err <= deadzone) return 100;
+  if (err >= zeroAt) return 0;
+  const norm = (err - deadzone) / (zeroAt - deadzone);
+  return Math.max(0, Math.min(100, Math.round(100 * Math.pow(1 - norm, power))));
+}
 
 export function computePerceptleGrade(totalScore: number): PerceptlePlayerState['grade'] {
   const avg = totalScore / 5;
   if (avg >= 90) return 'S';
   if (avg >= 80) return 'A';
-  if (avg >= 65) return 'B';
-  if (avg >= 50) return 'C';
+  if (avg >= 68) return 'B';
+  if (avg >= 52) return 'C';
   if (avg >= 35) return 'D';
   return 'F';
 }
@@ -46,6 +69,7 @@ export class PerceptleGame implements ManagedMinigameEngine {
   private readonly rng: () => number;
   private readonly now: () => number;
   private readonly onStateChange?: () => void;
+  private readonly timerMultiplier: number;
   private readonly rounds: PerceptleRoundConfig[];
   private readonly players = new Map<string, InternalPlayer>();
 
@@ -56,12 +80,14 @@ export class PerceptleGame implements ManagedMinigameEngine {
   private phaseDurationMs = 0;
   private winnerIds: string[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private pendingNext: (() => void) | null = null;
   private disposed = false;
 
   constructor(players: Player[], options: EngineCallbacks = {}) {
     this.rng = options.rng ?? Math.random;
     this.now = options.now ?? Date.now;
     this.onStateChange = options.onStateChange;
+    this.timerMultiplier = options.timerMultiplier ?? 1;
 
     for (const p of players) {
       this.players.set(p.id, {
@@ -118,16 +144,23 @@ export class PerceptleGame implements ManagedMinigameEngine {
     const trackArcHeight = 36 + Math.round(this.rng() * 22);
     const trackVanishT = Math.round((0.39 + this.rng() * 0.1) * 100) / 100;
 
-    // Event 3: Angle (> 360° multi-rotation counterclockwise! 378°..702°)
-    const targetAngleDeg = 378 + Math.floor(this.rng() * 325);
+    // Event 3: Angle — mix of <360° (25°..345°) AND >360° multi-rotations (378°..702°)!
+    const overFullTurn = this.rng() >= 0.45;
+    const targetAngleDeg = overFullTurn
+      ? 378 + Math.floor(this.rng() * 325)
+      : 25 + Math.floor(this.rng() * 320);
     const angleDistractorSeed = Math.floor(this.rng() * 10000);
 
     // Event 4: Tempo (4 on-beat reference taps, then 8 silent beats)
     const bpm = 78 + Math.floor(this.rng() * 48); // 78..125 BPM
     const targetIntervalMs = Math.round(60000 / bpm);
 
-    // Event 5: Split (press, slide, release to lock fraction from left end)
+    // Event 5: Split — can be <1 or >1 bar length, going from left->right OR right->left!
     const frac = FRACTION_PRESETS[Math.floor(this.rng() * FRACTION_PRESETS.length)];
+    const targetFraction = frac.num / frac.den;
+    const targetSplitDirection: 'left' | 'right' = this.rng() < 0.5 ? 'left' : 'right';
+    // When >1 bar length, use 2.4x total rail width so the far edge does not give away 2.0!
+    const splitMaxScale = targetFraction > 1 ? 2.4 : 1;
 
     return [
       {
@@ -170,11 +203,16 @@ export class PerceptleGame implements ManagedMinigameEngine {
         roundNumber: 5,
         kind: 'split',
         title: 'Split',
-        instruction: `Mark the exact point ${frac.label} of the way from the left end. Releasing locks it in.`,
-        targetFraction: frac.num / frac.den,
+        instruction:
+          targetFraction > 1
+            ? `Extend ${frac.label} bar lengths from the ${targetSplitDirection} end (past 1×!). Releasing locks it in.`
+            : `Mark the exact point ${frac.label} of the way from the ${targetSplitDirection} end. Releasing locks it in.`,
+        targetFraction,
         targetFractionLabel: frac.label,
         targetFractionNum: frac.num,
         targetFractionDen: frac.den,
+        targetSplitDirection,
+        splitMaxScale,
       },
     ];
   }
@@ -184,6 +222,7 @@ export class PerceptleGame implements ManagedMinigameEngine {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingNext = null;
   }
 
   private schedule(ms: number, fn: () => void): void {
@@ -192,10 +231,20 @@ export class PerceptleGame implements ManagedMinigameEngine {
     this.phaseStartedAt = now;
     this.phaseDurationMs = ms;
     this.phaseEndsAt = now + ms;
+    this.pendingNext = fn;
     this.timer = setTimeout(() => {
       if (this.disposed) return;
-      fn();
+      const next = this.pendingNext;
+      this.pendingNext = null;
+      next?.();
     }, ms);
+  }
+
+  skipRound(): void {
+    if (this.disposed || this.phase === 'game_over') return;
+    const next = this.pendingNext;
+    this.clearTimer();
+    next?.();
   }
 
   private emit(): void {
@@ -216,7 +265,8 @@ export class PerceptleGame implements ManagedMinigameEngine {
       p.currentGuess = null;
     }
     const round = this.rounds[index];
-    const durationMs = round.kind === 'tempo' ? 34_000 : 26_000;
+    const baseDurationMs = round.kind === 'tempo' ? 34_000 : 26_000;
+    const durationMs = Math.round(baseDurationMs * this.timerMultiplier);
     this.schedule(durationMs, () => this.finishRound());
     this.emit();
   }
@@ -234,21 +284,21 @@ export class PerceptleGame implements ManagedMinigameEngine {
       const target = round.targetCount ?? 40;
       const diff = Math.abs(Math.round(guess) - target);
       const pctErr = diff / Math.max(1, target);
-      score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-pctErr * 2.8))));
+      score = scoreCurve(pctErr, 0.02, 0.75, 1.15);
       errorText = diff === 0 ? 'exact count!' : `off by ${diff} ${diff === 1 ? 'dot' : 'dots'}`;
     } else if (round.kind === 'track') {
       const target = round.trackTargetX ?? 70;
       const diff = Math.abs(guess - target);
-      score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-diff / 9.5))));
+      score = scoreCurve(diff, 1.8, 40, 1.15);
       const pxApprox = Math.round(diff * 5.6);
-      errorText = pxApprox <= 3 ? 'dead center!' : `${pxApprox} px from landing spot`;
+      errorText = pxApprox <= 10 ? 'dead center!' : `${pxApprox} px from landing spot`;
     } else if (round.kind === 'angle') {
       // Exact unwrapped degree comparison (checks full >360° rotations — no modulo wrapping!)
       const target = round.targetAngleDeg ?? 450;
       const diff = Math.abs(guess - target);
-      score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-diff / 22))));
+      score = scoreCurve(diff, 1.5, 65, 1.4);
       const rounded = Math.round(diff * 10) / 10;
-      errorText = rounded < 0.5 ? 'exact angle!' : `${rounded}° off target`;
+      errorText = rounded < 0.8 ? 'exact angle!' : `${rounded}° off target`;
     } else if (round.kind === 'tempo') {
       const target = round.targetIntervalMs ?? 550;
       const rawOffsets = Array.isArray(extra?.offsetsMs)
@@ -267,8 +317,8 @@ export class PerceptleGame implements ManagedMinigameEngine {
         extra?.jitterMs !== undefined && Number.isFinite(Number(extra.jitterMs))
           ? Math.abs(Number(extra.jitterMs))
           : 0;
-      const combinedErr = absDrift + jitterMs * 0.55;
-      score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-combinedErr / 85))));
+      const relErr = (absDrift + jitterMs * 0.5) / Math.max(150, target);
+      score = scoreCurve(relErr, 0.012, 0.28, 1.35);
       if (absDrift < 6 && jitterMs < 15) {
         errorText = 'locked on beat!';
       } else {
@@ -276,12 +326,14 @@ export class PerceptleGame implements ManagedMinigameEngine {
         errorText = `${dir} ${Math.round(absDrift)} ms/beat${jitterMs > 0 ? ` · ±${Math.round(jitterMs)} ms` : ''}`;
       }
     } else {
-      // Split
+      // Split (supports both <=1 and >1 extended lengths, normalized per bar scale)
       const target = round.targetFraction ?? 0.5;
+      const scale = round.splitMaxScale ?? (target > 1 ? 2 : 1);
       const diff = Math.abs(guess - target);
-      score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-diff * 10.5))));
+      const normDiff = diff / scale;
+      score = scoreCurve(normDiff, 0.008, 0.24, 1.3);
       const pct = Math.round(diff * 1000) / 10;
-      errorText = pct < 0.3 ? 'exact split!' : `${pct}% off the mark`;
+      errorText = pct < 0.8 ? 'exact split!' : `${pct}% of bar length off`;
     }
 
     return {

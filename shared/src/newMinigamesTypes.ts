@@ -19,12 +19,14 @@ export interface PerceptleRoundConfig {
   /** Count: target dot count & dot positions */
   dots?: PerceptleDot[];
   targetCount?: number;
-  /** Split: target fraction 0.12..0.88, display label (e.g. "1/6"), numerator & denominator */
+  /** Split: target fraction (0.12..0.88 or >1 up to 1.85), direction ('left' -> right, 'right' -> left) */
   targetFraction?: number;
   targetFractionLabel?: string;
   targetFractionNum?: number;
   targetFractionDen?: number;
-  /** Angle: target counterclockwise degrees (can exceed 360°, e.g. 375°..705°) */
+  targetSplitDirection?: 'left' | 'right';
+  splitMaxScale?: number;
+  /** Angle: target counterclockwise degrees (variety of <360° and >360°!) */
   targetAngleDeg?: number;
   /** Background distractor rotation seed for Angle */
   angleDistractorSeed?: number;
@@ -171,6 +173,8 @@ export interface DrawStroke {
   size: number;
   /** Normalized 0..1 coordinates [x, y] */
   points: Array<[number, number]>;
+  /** When true, fills the entire canvas background with `color` */
+  isFill?: boolean;
 }
 
 export interface PictionaryGuessMessage {
@@ -486,6 +490,10 @@ export interface SongBlitzRoundPublic {
   /** Fallback synth melody notes (Hz) when offline */
   synthNotes: number[];
   choices: SongBlitzChoice[];
+  /** True on late rounds (4–5) featuring harder / more niche tracks */
+  isHardRound?: boolean;
+  /** Blurred album artwork clue unlocked on clip step 4–5 (4s / 8s) */
+  hintArtworkUrl?: string | null;
   /** Revealed only on round_result / game_over */
   revealedTrack: {
     title: string;
@@ -507,8 +515,11 @@ export interface SongBlitzPlayerState {
   lastRoundPoints: number;
 }
 
+export type SongBlitzPack = 'all' | 'edm' | 'throwbacks' | 'japanese' | 'pop';
+
 export interface SongBlitzState {
   phase: 'countdown' | 'listening' | 'round_result' | 'game_over';
+  pack?: SongBlitzPack;
   roundNumber: number;
   totalRounds: number;
   currentRound: SongBlitzRoundPublic | null;
@@ -546,8 +557,12 @@ export interface HigherLowerPlayerState {
   lastPoints: number;
 }
 
+export type HigherLowerDeck = 'searches' | 'wiki' | 'countries';
+
 export interface HigherLowerState {
   phase: 'countdown' | 'choosing' | 'round_result' | 'game_over';
+  deck?: HigherLowerDeck;
+  dataSource?: 'live' | 'curated';
   roundNumber: number;
   totalRounds: number;
   leftItem: HigherLowerItem | null;
@@ -653,7 +668,205 @@ export interface GarticPrivateState {
   strokesToGuess: DrawStroke[];
 }
 
+// ============================================================
+// 13. Bluff Box (Fibbage / Quiplash Comedy Bluffing Hybrid)
+// ============================================================
+export interface BluffBoxOption {
+  id: string;
+  text: string;
+  /** Revealed only on round_result / game_over */
+  isTruth?: boolean;
+  authorIds?: string[];
+  authorNames?: string[];
+  voterIds?: string[];
+  voterNames?: string[];
+  likeCount?: number;
+}
+
+export interface BluffBoxPlayerState {
+  playerId: string;
+  name: string;
+  avatarId: AvatarId;
+  connected: boolean;
+  score: number;
+  submittedLie: boolean;
+  votedOptionId: string | null;
+  likedOptionId: string | null;
+  fooledCount: number;
+  lastRoundPoints: number;
+  foundTruthLastRound: boolean;
+}
+
+export interface BluffBoxState {
+  phase: 'countdown' | 'writing' | 'voting' | 'round_result' | 'game_over';
+  roundNumber: number;
+  totalRounds: number;
+  isFinalRound?: boolean;
+  category: string;
+  /** Question sentence with "______" blank */
+  promptText: string;
+  /** Revealed on round_result */
+  truthText: string | null;
+  funFact: string | null;
+  options: BluffBoxOption[];
+  phaseStartedAt: number;
+  phaseEndsAt: number;
+  phaseDurationMs: number;
+  serverNow: number;
+  players: BluffBoxPlayerState[];
+  winnerIds: string[];
+}
+
+export interface BluffBoxPrivateState {
+  minigameId: 'bluff-box';
+  roundNumber: number;
+  myLieText: string | null;
+  myOptionId: string | null;
+  usedFakeForMe: boolean;
+}
+
+// ============================================================
+// 14. Vibe Check (Wavelength Spectrum Mind-Reading)
+// ============================================================
+export interface VibeCheckPlayerState {
+  playerId: string;
+  name: string;
+  avatarId: AvatarId;
+  connected: boolean;
+  score: number;
+  lockedGuess: number | null; // 0..100
+  lastRoundPoints: number;
+  lastZone: 'bullseye' | 'close' | 'edge' | 'miss' | 'psychic' | null;
+}
+
+export interface VibeCheckState {
+  phase: 'countdown' | 'clue' | 'guessing' | 'round_result' | 'game_over';
+  roundNumber: number;
+  totalRounds: number;
+  psychicId: string | null;
+  psychicName: string | null;
+  leftLabel: string;
+  rightLabel: string;
+  clueText: string | null;
+  /** Target center (0..100), revealed only on round_result / game_over */
+  revealedTarget: number | null;
+  phaseStartedAt: number;
+  phaseEndsAt: number;
+  phaseDurationMs: number;
+  serverNow: number;
+  players: VibeCheckPlayerState[];
+  winnerIds: string[];
+}
+
+export interface VibeCheckPrivateState {
+  minigameId: 'vibe-check';
+  roundNumber: number;
+  isPsychic: boolean;
+  /** Target position (0..100), sent privately to the Psychic */
+  secretTarget: number | null;
+}
+
+// ============================================================
+// 15. Trivia Showdown (Open Trivia DB + Final All-In Wager)
+// ============================================================
+export type TriviaCategoryPack = 'mixed' | 'entertainment' | 'science' | 'sports' | 'gaming';
+
+export interface TriviaQuestionPublic {
+  roundNumber: number;
+  category: string;
+  difficulty: 'easy' | 'medium' | 'hard';
+  question: string;
+  choices: string[]; // 4 shuffled choices
+  isFinalWager: boolean;
+  /** Revealed on round_result / game_over */
+  correctIndex: number | null;
+}
+
+export interface TriviaPlayerState {
+  playerId: string;
+  name: string;
+  avatarId: AvatarId;
+  connected: boolean;
+  score: number;
+  streak: number;
+  bestStreak: number;
+  wager: number | null;
+  lockedAnswerIndex: number | null;
+  lastCorrect: boolean | null;
+  lastRoundPoints: number;
+}
+
+export interface TriviaShowdownState {
+  phase: 'countdown' | 'wager' | 'question' | 'round_result' | 'game_over';
+  pack: TriviaCategoryPack;
+  dataSource: 'opentdb' | 'fallback';
+  roundNumber: number;
+  totalRounds: number;
+  currentQuestion: TriviaQuestionPublic | null;
+  phaseStartedAt: number;
+  phaseEndsAt: number;
+  phaseDurationMs: number;
+  serverNow: number;
+  players: TriviaPlayerState[];
+  winnerIds: string[];
+}
+
+// ============================================================
+// 16. Knockout Arena (Simultaneous Slingshot Sumo Physics)
+// ============================================================
+export interface KnockoutPlayerState {
+  playerId: string;
+  name: string;
+  avatarId: AvatarId;
+  connected: boolean;
+  isBot?: boolean;
+  score: number;
+  knockouts: number;
+  alive: boolean;
+  lockedAim: boolean;
+  /** Normalized arena position (-1..1, -1..1) */
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Revealed aim vector during resolution */
+  aimDx: number;
+  aimDy: number;
+  lastEliminatedBy: string | null;
+  lastRoundPoints: number;
+}
+
+export interface KnockoutBumper {
+  x: number;
+  y: number;
+  r: number;
+}
+
+export interface KnockoutArenaState {
+  phase: 'countdown' | 'aiming' | 'resolving' | 'round_result' | 'game_over';
+  roundNumber: number;
+  totalRounds: number;
+  turnNumber?: number;
+  maxTurns?: number;
+  /** Arena platform radius in normalized units (shrinks across rounds & turns!) */
+  arenaRadius: number;
+  bumpers: KnockoutBumper[];
+  /** Indices of bumpers hit in the latest tick (for flash animation) */
+  hitBumperIndices?: number[];
+  /** Monotonically incrementing counter of puck/bumper collisions (triggers SFX/juice) */
+  collisionCount?: number;
+  lastEvents: string[];
+  phaseStartedAt: number;
+  phaseEndsAt: number;
+  phaseDurationMs: number;
+  serverNow: number;
+  players: KnockoutPlayerState[];
+  winnerIds: string[];
+}
+
 export type MinigamePrivateState =
   | PictionaryPrivateState
   | PokerPrivateState
-  | GarticPrivateState;
+  | GarticPrivateState
+  | BluffBoxPrivateState
+  | VibeCheckPrivateState;

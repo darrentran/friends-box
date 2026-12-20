@@ -1018,6 +1018,43 @@ export const EDMONTON_LANDMARKS: readonly EdmontonLandmark[] = [
 ];
 
 /**
+ * 30 iconic World & Canadian landmarks for the Global Map Tap pack
+ * (perfect when playing with out-of-town guests!).
+ */
+export const GLOBAL_LANDMARKS: readonly EdmontonLandmark[] = [
+  { id: 'gl-cn-tower', name: 'CN Tower', category: 'Canada Icons', hint: 'Toronto’s iconic skyline needle', lat: 43.6426, lng: -79.3871 },
+  { id: 'gl-banff', name: 'Banff Springs / Lake Louise', category: 'Canada Icons', hint: 'Turquoise glacier lake in the Canadian Rockies', lat: 51.4254, lng: -116.1773 },
+  { id: 'gl-niagara', name: 'Niagara Falls', category: 'Canada Icons', hint: 'Massive waterfalls on the Ontario–NY border', lat: 43.0896, lng: -79.0849 },
+  { id: 'gl-stanley-park', name: 'Stanley Park (Vancouver)', category: 'Canada Icons', hint: 'Coastal rainforest peninsula & seawall', lat: 49.3043, lng: -123.1443 },
+  { id: 'gl-parliament-hill', name: 'Parliament Hill (Ottawa)', category: 'Canada Icons', hint: 'Gothic Revival seat of Canada’s government', lat: 45.4236, lng: -75.7009 },
+  { id: 'gl-chateau-frontenac', name: 'Château Frontenac (Québec City)', category: 'Canada Icons', hint: 'Grand castle hotel overlooking the St. Lawrence', lat: 46.8122, lng: -71.2052 },
+  { id: 'gl-eiffel', name: 'Eiffel Tower', category: 'World Wonders', hint: 'Iron lattice landmark in Paris', lat: 48.8584, lng: 2.2945 },
+  { id: 'gl-colosseum', name: 'The Colosseum', category: 'World Wonders', hint: 'Ancient Roman gladiator amphitheatre', lat: 41.8902, lng: 12.4922 },
+  { id: 'gl-statue-liberty', name: 'Statue of Liberty', category: 'North America', hint: 'Copper beacon in New York Harbor', lat: 40.6892, lng: -74.0445 },
+  { id: 'gl-golden-gate', name: 'Golden Gate Bridge', category: 'North America', hint: 'International-orange suspension bridge in San Francisco', lat: 37.8199, lng: -122.4783 },
+  { id: 'gl-grand-canyon', name: 'Grand Canyon (South Rim)', category: 'North America', hint: 'Mile-deep Arizona gorge carved by the Colorado River', lat: 36.0544, lng: -112.1401 },
+  { id: 'gl-chichen-itza', name: 'Chichén Itzá', category: 'World Wonders', hint: 'Mayan stepped pyramid in Yucatán, Mexico', lat: 20.6843, lng: -88.5678 },
+  { id: 'gl-machu-picchu', name: 'Machu Picchu', category: 'World Wonders', hint: 'Incan mountaintop citadel in the Peruvian Andes', lat: -13.1631, lng: -72.5450 },
+  { id: 'gl-christ-redeemer', name: 'Christ the Redeemer', category: 'World Wonders', hint: 'Art Deco statue towering over Rio de Janeiro', lat: -22.9519, lng: -43.2105 },
+  { id: 'gl-big-ben', name: 'Big Ben & Westminster', category: 'Europe', hint: 'Clock tower on the River Thames in London', lat: 51.5007, lng: -0.1246 },
+  { id: 'gl-sagrada-familia', name: 'Sagrada Família', category: 'Europe', hint: 'Gaudí’s soaring unfinished basilica in Barcelona', lat: 41.4036, lng: 2.1744 },
+  { id: 'gl-acropolis', name: 'The Acropolis (Parthenon)', category: 'Europe', hint: 'Ancient marble temple high above Athens', lat: 37.9715, lng: 23.7257 },
+  { id: 'gl-stonehenge', name: 'Stonehenge', category: 'Europe', hint: 'Prehistoric stone ring on Salisbury Plain', lat: 51.1789, lng: -1.8262 },
+  { id: 'gl-pyramids-giza', name: 'Great Pyramid of Giza', category: 'Africa & Middle East', hint: 'Last standing Ancient Wonder outside Cairo', lat: 29.9792, lng: 31.1342 },
+  { id: 'gl-petra', name: 'Petra (The Treasury)', category: 'Africa & Middle East', hint: 'Rose-red rock-carved city in Jordan', lat: 30.3285, lng: 35.4444 },
+  { id: 'gl-burj-khalifa', name: 'Burj Khalifa', category: 'Africa & Middle East', hint: 'World’s tallest skyscraper in Dubai', lat: 25.1972, lng: 55.2744 },
+  { id: 'gl-table-mountain', name: 'Table Mountain', category: 'Africa & Middle East', hint: 'Flat-topped peak overlooking Cape Town', lat: -33.9628, lng: 18.4098 },
+  { id: 'gl-taj-mahal', name: 'Taj Mahal', category: 'Asia', hint: 'Ivory-white marble mausoleum in Agra, India', lat: 27.1751, lng: 78.0421 },
+  { id: 'gl-great-wall', name: 'Great Wall (Mutianyu)', category: 'Asia', hint: 'Ancient stone fortification north of Beijing', lat: 40.4319, lng: 116.5704 },
+  { id: 'gl-mount-fuji', name: 'Mount Fuji', category: 'Asia', hint: 'Snow-capped volcanic cone southwest of Tokyo', lat: 35.3606, lng: 138.7274 },
+  { id: 'gl-tokyo-tower', name: 'Tokyo Tower / Shibuya', category: 'Asia', hint: 'Red-and-white tower in the heart of Tokyo', lat: 35.6586, lng: 139.7454 },
+  { id: 'gl-n-seoul-tower', name: 'N Seoul Tower', category: 'Asia', hint: 'Observation tower atop Namsan Mountain in Seoul', lat: 37.5512, lng: 126.9882 },
+  { id: 'gl-marina-bay-sands', name: 'Marina Bay Sands', category: 'Asia', hint: 'Three-tower rooftop infinity pool in Singapore', lat: 1.2834, lng: 103.8607 },
+  { id: 'gl-angkor-wat', name: 'Angkor Wat', category: 'Asia', hint: 'Vast ancient temple complex in Cambodia', lat: 13.4125, lng: 103.8670 },
+  { id: 'gl-sydney-opera', name: 'Sydney Opera House', category: 'Oceania', hint: 'White sail-shaped performing arts center in Australia', lat: -33.8568, lng: 151.2153 },
+];
+
+/**
  * Great-circle distance in kilometers between two GPS coordinates.
  */
 export function haversineKm(
@@ -1044,23 +1081,77 @@ export function haversineKm(
  * City-scale Map Tap scoring curve for Edmonton (0..1000 points).
  * Within 150m = full 1000 pts; smooth exponential decay across Edmonton (~22 km span).
  */
-export function scoreEdmontonDistance(distanceKm: number): number {
+export function scoreEdmontonDistance(distanceKm: number, isGlobal = false): number {
+  if (isGlobal) {
+    if (distanceKm <= 25) return 1000;
+    const raw = 1000 * Math.exp(-(distanceKm - 25) / 1800);
+    return Math.max(0, Math.min(1000, Math.round(raw)));
+  }
   if (distanceKm <= 0.15) return 1000;
   const effective = distanceKm - 0.15;
   const raw = 1000 * Math.exp(-effective / 3.8);
   return Math.max(0, Math.min(1000, Math.round(raw)));
 }
 
+const FOOD_CATEGORIES = new Set([
+  'Food & Drink',
+  'Restaurants & Bars',
+  'Chinatown',
+  'Hot Pot',
+  'Ramen',
+  'Ice Cream',
+  'Pizza',
+  'Dim Sum',
+  'Sandwiches',
+  'Burgers',
+  'Coffee Shops',
+]);
+
 /**
  * Picks `count` landmarks (default 5) prioritizing 1 per distinct category so
- * each match tours a wide variety of Edmonton locations.
+ * each match tours a wide variety of Edmonton locations, or filtered by `pack`.
  */
 export function pickEdmontonLandmarks(
   count: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  pack: 'all' | 'friends' | 'food' | 'landmarks' | 'global' = 'all'
 ): EdmontonLandmark[] {
+  if (pack === 'global') {
+    const byCat = new Map<string, EdmontonLandmark[]>();
+    for (const lm of GLOBAL_LANDMARKS) {
+      const arr = byCat.get(lm.category) ?? [];
+      arr.push(lm);
+      byCat.set(lm.category, arr);
+    }
+    const cats = [...byCat.keys()];
+    for (let i = cats.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [cats[i], cats[j]] = [cats[j], cats[i]];
+    }
+    const picked: EdmontonLandmark[] = [];
+    const used = new Set<string>();
+    for (let i = 0; i < count; i++) {
+      const pool = (byCat.get(cats[i % cats.length]) ?? []).filter((l) => !used.has(l.id));
+      if (pool.length === 0) continue;
+      const chosen = pool[Math.floor(rng() * pool.length)];
+      picked.push(chosen);
+      used.add(chosen.id);
+    }
+    return picked;
+  }
+
+  const filtered = EDMONTON_LANDMARKS.filter((lm) => {
+    if (pack === 'friends') return lm.category === "Friends' Houses";
+    if (pack === 'food') return FOOD_CATEGORIES.has(lm.category);
+    if (pack === 'landmarks') {
+      return lm.category !== "Friends' Houses" && !FOOD_CATEGORIES.has(lm.category);
+    }
+    return true;
+  });
+
+  const source = filtered.length > 0 ? filtered : EDMONTON_LANDMARKS;
   const byCategory = new Map<string, EdmontonLandmark[]>();
-  for (const lm of EDMONTON_LANDMARKS) {
+  for (const lm of source) {
     const arr = byCategory.get(lm.category) ?? [];
     arr.push(lm);
     byCategory.set(lm.category, arr);

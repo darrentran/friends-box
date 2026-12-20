@@ -313,3 +313,72 @@ test('Full mode queues all playable minigames and Unlimited mode keeps running w
     assert.equal(ended.room.modeLeaderboards.unlimited[1].points, 100);
   }
 });
+
+test('RoomSettings customizes Blitz length, timer speed, disabled games, skipActiveRound, and Hall of Fame', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const manager = new RoomManager(() => 0.25);
+  const { room } = manager.createRoom('host-settings');
+
+  const p1 = manager.joinRoom('s1', { code: room.code, name: 'Nova', avatarId: 'cat' });
+  const p2 = manager.joinRoom('s2', { code: room.code, name: 'Kai', avatarId: 'dino' });
+  assert.ok(p1.ok && p2.ok);
+
+  // Update settings: 3-game Blitz, turbo timers, disable 2 games
+  const updated = manager.updateSettings(room.code, {
+    blitzTargetGames: 3,
+    timerSpeed: 'turbo',
+    disabledMinigames: ['blackjack', 'poker'],
+  });
+  assert.equal(updated.ok, true);
+  if (!updated.ok) return;
+  assert.equal(updated.room.settings?.blitzTargetGames, 3);
+  assert.equal(updated.room.settings?.timerSpeed, 'turbo');
+  assert.deepEqual(updated.room.settings?.disabledMinigames, ['blackjack', 'poker']);
+
+  // Blitz session uses customized targetGames=3
+  const blitz = manager.startSession(room.code, 'blitz');
+  assert.equal(blitz.ok, true);
+  if (blitz.ok) {
+    assert.equal(blitz.room.session.targetGames, 3);
+  }
+
+  // Full Tour skips disabled games
+  const full = manager.startSession(room.code, 'full');
+  assert.equal(full.ok, true);
+  if (full.ok) {
+    assert.equal(full.room.session.queue.includes('blackjack'), false);
+    assert.equal(full.room.session.queue.includes('poker'), false);
+    assert.equal(full.room.session.targetGames, PLAYABLE_MINIGAME_IDS.length - 2);
+  }
+
+  // Launch Color Match, verify turbo timer + skipActiveRound advances countdown -> memorize -> mixing -> round_result
+  const launched = manager.launchGame(room.code, 'color-match');
+  assert.equal(launched.ok, true);
+  assert.equal(manager.getRoomState(room.code)?.colorMatch?.phase, 'countdown');
+
+  const skip1 = manager.skipActiveRound(room.code);
+  assert.equal(skip1.ok, true);
+  assert.equal(manager.getRoomState(room.code)?.colorMatch?.phase, 'memorize');
+
+  const skip2 = manager.skipActiveRound(room.code);
+  assert.equal(skip2.ok, true);
+  const mixingState = manager.getRoomState(room.code)?.colorMatch;
+  assert.equal(mixingState?.phase, 'mixing');
+  // Turbo (0.75x) scales 60s -> 45s
+  assert.equal(mixingState?.phaseDurationMs, 45_000);
+
+  // Submit a perfect color match and skip through to record Hall of Fame
+  manager.handleMinigameAction(room.code, p1.player.id, true, 'submit', { r: 100, g: 120, b: 140 });
+  manager.handleMinigameAction(room.code, p2.player.id, false, 'submit', { r: 20, g: 20, b: 20 });
+
+  // Advance remaining rounds quickly via skipActiveRound until game_over
+  for (let step = 0; step < 25; step++) {
+    if (manager.getRoomState(room.code)?.colorMatch?.phase === 'game_over') break;
+    manager.skipActiveRound(room.code);
+  }
+  assert.equal(manager.getRoomState(room.code)?.colorMatch?.phase, 'game_over');
+
+  const hof = manager.hallOfFame.getSnapshot();
+  assert.ok(hof.topPlayers.length >= 2);
+  assert.ok(hof.records.some((r) => r.key === 'best_color_match'));
+});

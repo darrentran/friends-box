@@ -99,6 +99,10 @@ export function NumberMemoryPhone({ game, me }: NumberMemoryPhoneProps) {
     if (finished || stage !== 'input') return;
 
     const clean = guess.replace(/\D/g, '');
+    if (!clean) {
+      vibrate(20);
+      return;
+    }
     setLastGuess(clean);
 
     if (clean === prompt.digits) {

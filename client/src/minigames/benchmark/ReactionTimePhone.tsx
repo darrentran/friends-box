@@ -28,6 +28,12 @@ export function ReactionTimePhone({
   const greenPerfRef = useRef<number | null>(null);
   const tappedRoundRef = useRef<number>(0);
 
+  // Reset tap guard on new match (Play Again)
+  useEffect(() => {
+    tappedRoundRef.current = 0;
+    setLocalResult(null);
+  }, [game.seed]);
+
   // Schedule exact green transition locally for crisp zero-jitter timing
   useEffect(() => {
     if (!reaction || game.phase !== 'playing') {
@@ -44,7 +50,6 @@ export function ReactionTimePhone({
     const timer = window.setTimeout(() => {
       greenPerfRef.current = performance.now();
       setIsGreen(true);
-      vibrate(20);
     }, delayMs);
 
     return () => window.clearTimeout(timer);
@@ -181,8 +186,7 @@ export function ReactionTimePhone({
         ) : (
           <>
             <span className="font-display text-6xl text-white">
-              {localResult?.reactionMs ?? '✓'}
-              {localResult?.reactionMs !== null ? ' ms' : ''}
+              {localResult?.reactionMs != null ? `${localResult.reactionMs} ms` : '✓'}
             </span>
             <span className="text-sm font-semibold text-[#9CD1FF]">
               Locked in! Waiting on other players…

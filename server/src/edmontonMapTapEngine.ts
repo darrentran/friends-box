@@ -1,6 +1,7 @@
 import type {
   EdmontonLandmarkPublic,
   EdmontonTapGuessReveal,
+  EdmontonTapPack,
   EdmontonTapPhase,
   EdmontonTapPlayerState,
   EdmontonTapRoundReveal,
@@ -19,6 +20,7 @@ export interface EdmontonMapTapConfig {
   countdownMs?: number;
   pinningMs?: number;
   revealMs?: number;
+  pack?: EdmontonTapPack;
   landmarks?: EdmontonLandmark[];
   rng?: () => number;
   now?: () => number;
@@ -37,6 +39,7 @@ interface PendingGuess {
 
 export class EdmontonMapTapGame {
   private readonly landmarks: EdmontonLandmark[];
+  private readonly pack: EdmontonTapPack;
   private readonly totalRounds: number;
   private readonly countdownMs: number;
   private readonly pinningMs: number;
@@ -63,9 +66,10 @@ export class EdmontonMapTapGame {
   constructor(initialPlayers: Player[], config: EdmontonMapTapConfig = {}) {
     const rng = config.rng ?? Math.random;
     const requestedRounds = config.totalRounds ?? DEFAULT_TOTAL_ROUNDS;
+    this.pack = config.pack ?? 'all';
     this.landmarks = config.landmarks
       ? [...config.landmarks]
-      : pickEdmontonLandmarks(requestedRounds, rng);
+      : pickEdmontonLandmarks(requestedRounds, rng, this.pack);
     this.totalRounds = Math.min(requestedRounds, Math.max(1, this.landmarks.length));
     this.countdownMs = config.countdownMs ?? DEFAULT_COUNTDOWN_MS;
     this.pinningMs = config.pinningMs ?? DEFAULT_PINNING_MS;
@@ -111,21 +115,33 @@ export class EdmontonMapTapGame {
     };
   }
 
+  private pendingNext: (() => void) | null = null;
+
   private clearTimer(): void {
     if (this.timer !== null) {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingNext = null;
   }
 
   private scheduleNext(delayMs: number, fn: () => void): void {
     this.clearTimer();
     if (this.disposed || delayMs <= 0) return;
+    this.pendingNext = fn;
     this.timer = setTimeout(() => {
       this.timer = null;
+      this.pendingNext = null;
       if (!this.disposed) fn();
     }, delayMs);
     this.timer.unref?.();
+  }
+
+  skipCurrentRound(): void {
+    if (this.disposed || !this.pendingNext) return;
+    const fn = this.pendingNext;
+    this.clearTimer();
+    fn();
   }
 
   dispose(): void {
@@ -215,17 +231,20 @@ export class EdmontonMapTapGame {
     if (player.lockedInCurrentRound) {
       return { ok: false, error: 'Your pin is already locked in!' };
     }
+    const isGlobal = this.pack === 'global';
     if (
       typeof lat !== 'number' ||
       typeof lng !== 'number' ||
       !Number.isFinite(lat) ||
       !Number.isFinite(lng) ||
-      lat < 52 ||
-      lat > 55 ||
-      lng < -116 ||
-      lng > -111
+      (isGlobal
+        ? lat < -85 || lat > 85 || lng < -180 || lng > 180
+        : lat < 52 || lat > 55 || lng < -116 || lng > -111)
     ) {
-      return { ok: false, error: 'Tap inside the Edmonton map area!' };
+      return {
+        ok: false,
+        error: isGlobal ? 'Tap anywhere on the world map!' : 'Tap inside the Edmonton map area!',
+      };
     }
 
     this.pendingGuesses.set(playerId, { lat, lng });
@@ -255,7 +274,7 @@ export class EdmontonMapTapGame {
       if (!submitted) continue;
 
       const distKm = haversineKm(submitted.lat, submitted.lng, target.lat, target.lng);
-      const pts = scoreEdmontonDistance(distKm);
+      const pts = scoreEdmontonDistance(distKm, this.pack === 'global');
 
       p.score += pts;
       p.roundsGuessed += 1;
@@ -342,6 +361,7 @@ export class EdmontonMapTapGame {
 
     return {
       phase: this.phase,
+      pack: this.pack,
       roundNumber: this.roundNumber,
       totalRounds: this.totalRounds,
       currentLandmark: this.currentLandmark

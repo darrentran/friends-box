@@ -174,6 +174,7 @@ export function resolveBgmTheme(room: RoomState | null): BgmTheme {
     case 'reaction-time':
     case 'typing-test':
     case 'captcha-duel':
+    case 'knockout-arena':
       return 'arcade';
     case 'visual-memory':
     case 'chimp-test':
@@ -183,11 +184,14 @@ export function resolveBgmTheme(room: RoomState | null): BgmTheme {
     case 'pictionary':
     case 'gartic-phone':
     case 'color-match':
+    case 'bluff-box':
+    case 'vibe-check':
       return 'creative';
     case 'word-chain':
     case 'poke-price':
     case 'edmonton-tap':
     case 'higher-lower':
+    case 'trivia-showdown':
       return 'quiz';
     default:
       return 'lobby';
@@ -234,6 +238,14 @@ export function getActiveMinigameSubphase(room: RoomState | null): string | null
       return room.colorMatch?.phase ?? null;
     case 'gartic-phone':
       return room.garticPhone?.phase ?? null;
+    case 'bluff-box':
+      return room.bluffBox?.phase ?? null;
+    case 'vibe-check':
+      return room.vibeCheck?.phase ?? null;
+    case 'trivia-showdown':
+      return room.triviaShowdown?.phase ?? null;
+    case 'knockout-arena':
+      return room.knockoutArena?.phase ?? null;
     default:
       return null;
   }
@@ -1322,7 +1334,7 @@ export function useAudioState() {
 
 /**
  * Automatically switches contextual BGM and plays state-transition SFX
- * across Lobby, Voting, Grand Finale, and all 21 minigames.
+ * across Lobby, Voting, Grand Finale, and all 25 minigames.
  */
 export function useRoomAudio(room: RoomState | null, role: AudioRole) {
   useEffect(() => {
@@ -1342,7 +1354,7 @@ export function useRoomAudio(room: RoomState | null, role: AudioRole) {
     };
   }, []);
 
-  // 2. Automatic transition SFX across all screens & all 21 minigames
+  // 2. Automatic transition SFX across all screens & all 25 minigames
   const prevRef = useRef<{
     playerCount: number;
     voteSig: string;
@@ -1396,7 +1408,11 @@ export function useRoomAudio(room: RoomState | null, role: AudioRole) {
           subphase === 'mixing' ||
           subphase === 'drawing' ||
           subphase === 'choosing' ||
-          subphase === 'guessing'
+          subphase === 'guessing' ||
+          subphase === 'writing' ||
+          subphase === 'voting' ||
+          subphase === 'question' ||
+          subphase === 'resolving'
         ) {
           playSfx('go');
         } else if (
@@ -1408,7 +1424,10 @@ export function useRoomAudio(room: RoomState | null, role: AudioRole) {
         } else if (
           subphase === 'memorize' ||
           subphase === 'word_select' ||
-          subphase === 'betting'
+          subphase === 'betting' ||
+          subphase === 'clue' ||
+          subphase === 'wager' ||
+          subphase === 'aiming'
         ) {
           playSfx('tick');
         }

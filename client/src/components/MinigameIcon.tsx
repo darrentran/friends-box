@@ -355,5 +355,45 @@ export function MinigameIcon({ id, size = 48 }: MinigameIconProps) {
           <path d="M31 46C35 37 40 37 43 43C45 47 49 38 51 37" stroke="#1A1533" strokeWidth="3.2" strokeLinecap="round" />
         </svg>
       );
+
+    case 'bluff-box':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="8" y="12" width="48" height="36" rx="10" fill="#F43F5E" stroke="#1A1533" strokeWidth="3.2" />
+          <path d="M18 48L14 57L27 48" fill="#F43F5E" stroke="#1A1533" strokeWidth="3.2" strokeLinejoin="round" />
+          <circle cx="24" cy="27" r="4" fill="#FFFFFF" stroke="#1A1533" strokeWidth="2.4" />
+          <circle cx="40" cy="27" r="4" fill="#FFFFFF" stroke="#1A1533" strokeWidth="2.4" />
+          <path d="M22 38C27 33 37 33 42 38" stroke="#FFC947" strokeWidth="3.6" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'vibe-check':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <path d="M8 46A24 24 0 0 1 56 46Z" fill="#06B6D4" stroke="#1A1533" strokeWidth="3.2" strokeLinejoin="round" />
+          <path d="M24 24L32 46L40 24A24 24 0 0 0 24 24Z" fill="#FFC947" stroke="#1A1533" strokeWidth="2.5" />
+          <path d="M32 46L44 19" stroke="#FF5C8A" strokeWidth="4" strokeLinecap="round" />
+          <circle cx="32" cy="46" r="5" fill="#FFFFFF" stroke="#1A1533" strokeWidth="3" />
+        </svg>
+      );
+
+    case 'trivia-showdown':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="32" cy="32" r="24" fill="#EAB308" stroke="#1A1533" strokeWidth="3.4" />
+          <path d="M25 25C25 20.5 28 18 32.5 18C37 18 40 20.5 40 24.5C40 28 36 29.5 34 31.5C32.8 32.7 32.5 34 32.5 36" stroke="#1A1533" strokeWidth="4.5" strokeLinecap="round" />
+          <circle cx="32.5" cy="44" r="3" fill="#1A1533" />
+        </svg>
+      );
+
+    case 'knockout-arena':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle cx="32" cy="32" r="24" fill="#34163F" stroke="#C026D3" strokeWidth="3.4" />
+          <circle cx="24" cy="34" r="9" fill="#4EA8FF" stroke="#1A1533" strokeWidth="3" />
+          <circle cx="42" cy="26" r="9" fill="#FF5C8A" stroke="#1A1533" strokeWidth="3" />
+          <path d="M31 28L35 32M35 28L31 32" stroke="#FFC947" strokeWidth="3.2" strokeLinecap="round" />
+        </svg>
+      );
   }
 }

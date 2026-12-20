@@ -668,12 +668,22 @@ export class TcgCsvCatalogService {
     const allGroups = groupsRes.results ?? [];
     if (allGroups.length === 0) return;
 
-    // Pick 2 iconic sets from EACH of the 6 Pokémon TCG eras so live games always span distinct eras
+    // Pick up to 4 varied sets from EACH of the 6 Pokémon TCG eras (rotating randomly across refreshes!)
+    const shuffleGroups = <T,>(arr: T[]): T[] => {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    };
+
     const chosen: TcgCsvGroup[] = [];
     const seenIds = new Set<number>();
+    const SETS_PER_ERA = 4;
 
     for (const era of POKEMON_ERAS) {
-      const patterns = FEATURED_SETS_BY_ERA[era];
+      const patterns = shuffleGroups([...FEATURED_SETS_BY_ERA[era]]);
       let addedForEra = 0;
 
       for (const pattern of patterns) {
@@ -684,20 +694,22 @@ export class TcgCsvCatalogService {
           chosen.push(match);
           seenIds.add(match.groupId);
           addedForEra++;
-          if (addedForEra >= 2) break;
+          if (addedForEra >= SETS_PER_ERA) break;
         }
       }
 
-      // If regex didn't find 2 sets for this era, fall back to date/name era matching
-      if (addedForEra < 2) {
-        for (const g of allGroups) {
-          if (seenIds.has(g.groupId)) continue;
-          if (inferPokemonEra(g.name, g.publishedOn) === era) {
-            chosen.push(g);
-            seenIds.add(g.groupId);
-            addedForEra++;
-            if (addedForEra >= 2) break;
-          }
+      // Fill remaining era slots with randomized matching sets from the full TCGCSV catalog
+      if (addedForEra < SETS_PER_ERA) {
+        const eraCandidates = shuffleGroups(
+          allGroups.filter(
+            (g) => !seenIds.has(g.groupId) && inferPokemonEra(g.name, g.publishedOn) === era
+          )
+        );
+        for (const g of eraCandidates) {
+          chosen.push(g);
+          seenIds.add(g.groupId);
+          addedForEra++;
+          if (addedForEra >= SETS_PER_ERA) break;
         }
       }
     }

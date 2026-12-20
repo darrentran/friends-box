@@ -83,6 +83,136 @@ const PICTIONARY_PROMPTS: readonly PromptEntry[] = [
   { word: 'LIGHTSABER', category: 'Pop Culture' },
   { word: 'POKEBALL', category: 'Pop Culture' },
   { word: 'TREASURE CHEST', category: 'Adventure' },
+  // ---- Expanded 130+ Party Prompts across 12 Categories ----
+  { word: 'BUBBLE TEA', category: 'Food' },
+  { word: 'CROISSANT', category: 'Food' },
+  { word: 'DIM SUM', category: 'Food' },
+  { word: 'HOT POT', category: 'Food' },
+  { word: 'WAFFLE', category: 'Food' },
+  { word: 'PRETZEL', category: 'Food' },
+  { word: 'SPAGHETTI', category: 'Food' },
+  { word: 'FRENCH FRIES', category: 'Food' },
+  { word: 'CUPCAKE', category: 'Food' },
+  { word: 'CHICKEN NUGGET', category: 'Food' },
+  { word: 'CORN DOG', category: 'Food' },
+  { word: 'LOBSTER', category: 'Food' },
+  { word: 'PINEAPPLE', category: 'Food' },
+  { word: 'CHEESE GRATER', category: 'Objects' },
+  { word: 'CAPYBARA', category: 'Animals' },
+  { word: 'AXOLOTL', category: 'Animals' },
+  { word: 'RED PANDA', category: 'Animals' },
+  { word: 'CHAMELEON', category: 'Animals' },
+  { word: 'PEACOCK', category: 'Animals' },
+  { word: 'NARWHAL', category: 'Animals' },
+  { word: 'SLOTH', category: 'Animals' },
+  { word: 'PLATYPUS', category: 'Animals' },
+  { word: 'SEAHORSE', category: 'Animals' },
+  { word: 'WALRUS', category: 'Animals' },
+  { word: 'OSTRICH', category: 'Animals' },
+  { word: 'SCORPION', category: 'Animals' },
+  { word: 'PELICAN', category: 'Animals' },
+  { word: 'BEAVER', category: 'Animals' },
+  { word: 'MOOSE', category: 'Animals' },
+  { word: 'LLAMA', category: 'Animals' },
+  { word: 'COWBOY', category: 'People & Jobs' },
+  { word: 'DETECTIVE', category: 'People & Jobs' },
+  { word: 'BARISTA', category: 'People & Jobs' },
+  { word: 'MAD SCIENTIST', category: 'People & Jobs' },
+  { word: 'LIFEGUARD', category: 'People & Jobs' },
+  { word: 'MAGICIAN', category: 'People & Jobs' },
+  { word: 'DJ', category: 'People & Jobs' },
+  { word: 'SUMO WRESTLER', category: 'People & Jobs' },
+  { word: 'BALLERINA', category: 'People & Jobs' },
+  { word: 'SANTA CLAUS', category: 'People & Jobs' },
+  { word: 'GHOSTBUSTER', category: 'People & Jobs' },
+  { word: 'SUPERHERO', category: 'People & Jobs' },
+  { word: 'ZOMBIE', category: 'People & Jobs' },
+  { word: 'CENTAUR', category: 'Fantasy' },
+  { word: 'DRAGON', category: 'Fantasy' },
+  { word: 'UNICORN', category: 'Fantasy' },
+  { word: 'ALIEN ABDUCTION', category: 'Fantasy' },
+  { word: 'BIGFOOT', category: 'Fantasy' },
+  { word: 'GENIE LAMP', category: 'Fantasy' },
+  { word: 'FAIRY', category: 'Fantasy' },
+  { word: 'TIME MACHINE', category: 'Fantasy' },
+  { word: 'WEREWOLF', category: 'Fantasy' },
+  { word: 'ROBOT', category: 'Fantasy' },
+  { word: 'HEADPHONES', category: 'Objects' },
+  { word: 'TOASTER', category: 'Objects' },
+  { word: 'TRAMPOLINE', category: 'Objects' },
+  { word: 'ALARM CLOCK', category: 'Objects' },
+  { word: 'RUBIKS CUBE', category: 'Objects' },
+  { word: 'CHAINSAW', category: 'Objects' },
+  { word: 'SHOPPING CART', category: 'Objects' },
+  { word: 'MICROPHONE', category: 'Objects' },
+  { word: 'CAMERA', category: 'Objects' },
+  { word: 'LAVA LAMP', category: 'Objects' },
+  { word: 'BOOMERANG', category: 'Objects' },
+  { word: 'HOURGLASS', category: 'Objects' },
+  { word: 'COMPASS', category: 'Objects' },
+  { word: 'HAMMOCK', category: 'Objects' },
+  { word: 'FLASHLIGHT', category: 'Objects' },
+  { word: 'VENDING MACHINE', category: 'Objects' },
+  { word: 'EIFFEL TOWER', category: 'Places' },
+  { word: 'HAUNTED HOUSE', category: 'Places' },
+  { word: 'FERRIS WHEEL', category: 'Places' },
+  { word: 'BOWLING ALLEY', category: 'Places' },
+  { word: 'WATER PARK', category: 'Places' },
+  { word: 'DRIVE THRU', category: 'Places' },
+  { word: 'CASTLE', category: 'Places' },
+  { word: 'DESERT ISLAND', category: 'Places' },
+  { word: 'SPACE STATION', category: 'Places' },
+  { word: 'AQUARIUM', category: 'Places' },
+  { word: 'MOVIE THEATER', category: 'Places' },
+  { word: 'SUBWAY', category: 'Places' },
+  { word: 'NORTHERN LIGHTS', category: 'Nature' },
+  { word: 'SOLAR ECLIPSE', category: 'Nature' },
+  { word: 'METEOR SHOWER', category: 'Nature' },
+  { word: 'CORAL REEF', category: 'Nature' },
+  { word: 'SUNFLOWER', category: 'Nature' },
+  { word: 'MUSHROOM', category: 'Nature' },
+  { word: 'BONSAI TREE', category: 'Nature' },
+  { word: 'ICEBERG', category: 'Nature' },
+  { word: 'LIGHTNING BOLT', category: 'Nature' },
+  { word: 'QUICKSAND', category: 'Nature' },
+  { word: 'ZAMBONI', category: 'Vehicles' },
+  { word: 'JET SKI', category: 'Vehicles' },
+  { word: 'PIRATE SHIP', category: 'Vehicles' },
+  { word: 'MOTORCYCLE', category: 'Vehicles' },
+  { word: 'AMBULANCE', category: 'Vehicles' },
+  { word: 'FIRE TRUCK', category: 'Vehicles' },
+  { word: 'GOLF CART', category: 'Vehicles' },
+  { word: 'SNOWMOBILE', category: 'Vehicles' },
+  { word: 'UFO', category: 'Vehicles' },
+  { word: 'PICKLEBALL', category: 'Sports' },
+  { word: 'SNOWBOARDING', category: 'Sports' },
+  { word: 'ARCHERY', category: 'Sports' },
+  { word: 'KARATE', category: 'Sports' },
+  { word: 'FENCING', category: 'Sports' },
+  { word: 'SKYDIVE', category: 'Sports' },
+  { word: 'PING PONG', category: 'Sports' },
+  { word: 'WEIGHTLIFTING', category: 'Sports' },
+  { word: 'BOXING RING', category: 'Sports' },
+  { word: 'SHREK', category: 'Pop Culture' },
+  { word: 'SPIDER MAN', category: 'Pop Culture' },
+  { word: 'DARTH VADER', category: 'Pop Culture' },
+  { word: 'SPONGEBOB', category: 'Pop Culture' },
+  { word: 'MINECRAFT CREEPER', category: 'Pop Culture' },
+  { word: 'PAC MAN', category: 'Pop Culture' },
+  { word: 'MARIO', category: 'Pop Culture' },
+  { word: 'GODZILLA', category: 'Pop Culture' },
+  { word: 'KARAOKE', category: 'Actions' },
+  { word: 'SLEEPWALKING', category: 'Actions' },
+  { word: 'JUGGLING', category: 'Actions' },
+  { word: 'BREAKDANCING', category: 'Actions' },
+  { word: 'BRAIN FREEZE', category: 'Actions' },
+  { word: 'SELFIE', category: 'Actions' },
+  { word: 'THUMB WAR', category: 'Actions' },
+  { word: 'TUG OF WAR', category: 'Actions' },
+  { word: 'CROWD SURFING', category: 'Actions' },
+  { word: 'HULA HOOP', category: 'Actions' },
+  { word: 'PILLOW FIGHT', category: 'Actions' },
+  { word: 'BACKFLIP', category: 'Actions' },
 ];
 
 export class PictionaryGame implements ManagedMinigameEngine {
@@ -90,6 +220,7 @@ export class PictionaryGame implements ManagedMinigameEngine {
   private readonly rng: () => number;
   private readonly now: () => number;
   private readonly onStateChange?: () => void;
+  private readonly timerMultiplier: number;
   private readonly players = new Map<string, PictionaryPlayerState>();
   private readonly playerOrder: string[] = [];
   private readonly promptDeck: PromptEntry[];
@@ -111,6 +242,7 @@ export class PictionaryGame implements ManagedMinigameEngine {
   private phaseDurationMs = 0;
   private winnerIds: string[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private pendingNext: (() => void) | null = null;
   private hintTimer: ReturnType<typeof setInterval> | null = null;
   private disposed = false;
 
@@ -118,6 +250,7 @@ export class PictionaryGame implements ManagedMinigameEngine {
     this.rng = options.rng ?? Math.random;
     this.now = options.now ?? Date.now;
     this.onStateChange = options.onStateChange;
+    this.timerMultiplier = options.timerMultiplier ?? 1;
 
     for (const p of players) {
       this.players.set(p.id, {
@@ -150,6 +283,7 @@ export class PictionaryGame implements ManagedMinigameEngine {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingNext = null;
     if (this.hintTimer) {
       clearInterval(this.hintTimer);
       this.hintTimer = null;
@@ -162,10 +296,20 @@ export class PictionaryGame implements ManagedMinigameEngine {
     this.phaseStartedAt = now;
     this.phaseDurationMs = ms;
     this.phaseEndsAt = now + ms;
+    this.pendingNext = fn;
     this.timer = setTimeout(() => {
       if (this.disposed) return;
-      fn();
+      const next = this.pendingNext;
+      this.pendingNext = null;
+      next?.();
     }, ms);
+  }
+
+  skipRound(): void {
+    if (this.disposed || this.phase === 'game_over') return;
+    const next = this.pendingNext;
+    this.clearTimers();
+    next?.();
   }
 
   private emit(): void {
@@ -223,11 +367,11 @@ export class PictionaryGame implements ManagedMinigameEngine {
     const drawer = this.drawerId ? this.players.get(this.drawerId) : null;
     if (drawer) drawer.roundsDrawn += 1;
 
-    this.schedule(65_000, () => this.endRound());
+    this.schedule(Math.round(65_000 * this.timerMultiplier), () => this.endRound());
     this.hintTimer = setInterval(() => {
       if (this.disposed || this.phase !== 'drawing') return;
       this.revealOneLetter();
-    }, 20_000);
+    }, Math.round(20_000 * this.timerMultiplier));
     this.emit();
   }
 
@@ -323,17 +467,26 @@ export class PictionaryGame implements ManagedMinigameEngine {
           }
         }
       }
-      if (points.length === 0) return { ok: false, error: 'Empty stroke.' };
-
+      const isFill = Boolean(data?.isFill);
       const color = typeof data?.color === 'string' ? data.color.slice(0, 24) : '#FFFFFF';
       const size = Math.max(2, Math.min(28, Number(data?.size ?? 6)));
       const strokeId = typeof data?.id === 'string' ? data.id : crypto.randomUUID();
 
+      if (points.length === 0 && !isFill) return { ok: false, error: 'Empty stroke.' };
+
+      const strokeObj = {
+        id: strokeId,
+        color,
+        size,
+        points: isFill ? ([] as Array<[number, number]>) : points.slice(0, 400),
+        ...(isFill ? { isFill: true } : {}),
+      };
+
       const existingIdx = this.strokes.findIndex((s) => s.id === strokeId);
       if (existingIdx >= 0) {
-        this.strokes[existingIdx] = { id: strokeId, color, size, points: points.slice(0, 400) };
+        this.strokes[existingIdx] = strokeObj;
       } else {
-        this.strokes.push({ id: strokeId, color, size, points: points.slice(0, 400) });
+        this.strokes.push(strokeObj);
         if (this.strokes.length > 180) this.strokes.shift();
       }
       this.emit();

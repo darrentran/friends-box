@@ -54,7 +54,7 @@ export function AudioControls({ compact = false }: AudioControlsProps) {
         }}
         title={settings.bgmMuted ? 'Unmute Music (BGM)' : `Mute Music (${themeLabel})`}
         aria-label={settings.bgmMuted ? 'Unmute Music' : 'Mute Music'}
-        className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer ${
+        className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${compact ? 'hidden sm:flex' : 'flex'} items-center gap-1 cursor-pointer ${
           settings.bgmMuted
             ? 'bg-white/5 border-white/10 text-[#7F79A6] line-through'
             : 'bg-[#4EA8FF]/15 border-[#4EA8FF]/40 text-[#9AD0FF] hover:bg-[#4EA8FF]/25'
@@ -73,7 +73,7 @@ export function AudioControls({ compact = false }: AudioControlsProps) {
         }}
         title={settings.sfxMuted ? 'Unmute Sound Effects (SFX)' : 'Mute Sound Effects (SFX)'}
         aria-label={settings.sfxMuted ? 'Unmute SFX' : 'Mute SFX'}
-        className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer ${
+        className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${compact ? 'hidden sm:flex' : 'flex'} items-center gap-1 cursor-pointer ${
           settings.sfxMuted
             ? 'bg-white/5 border-white/10 text-[#7F79A6] line-through'
             : 'bg-[#2CE5A7]/15 border-[#2CE5A7]/40 text-[#7EF5CB] hover:bg-[#2CE5A7]/25'
@@ -93,17 +93,19 @@ export function AudioControls({ compact = false }: AudioControlsProps) {
         }}
         title="Audio settings (BGM & SFX)"
         aria-label="Audio settings"
-        className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+        className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer shrink-0 ${
           open
             ? 'bg-[#FFC947]/20 border-[#FFC947]/50 text-[#FFD86B]'
-            : 'bg-white/8 hover:bg-white/15 border-white/15 text-[#D8D3F5]'
+            : allMuted
+              ? 'bg-white/5 border-white/10 text-[#7F79A6]'
+              : 'bg-white/8 hover:bg-white/15 border-white/15 text-[#D8D3F5]'
         }`}
       >
-        🎚️
+        {allMuted ? '🔇' : '🎚️'}
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-2 w-72 rounded-2xl bg-[#181432] border border-white/15 shadow-2xl p-4 z-50 text-left animate-pop-in">
+        <div className="fixed right-4 top-14 sm:absolute sm:right-0 sm:top-full sm:mt-2 w-[min(18rem,calc(100vw-2rem))] rounded-2xl bg-[#181432] border border-white/15 shadow-2xl p-4 z-50 text-left animate-pop-in">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-[#9C96C7] m-0">

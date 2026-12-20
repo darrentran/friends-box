@@ -5,6 +5,7 @@ import { AvatarArt } from '../components/AvatarArt';
 import {
   HostGameOverPodium,
   HostGameTopBar,
+  PhoneTimerPill,
   emitMinigameAction,
   emitMinigamePlayAgain,
   useCountdownMs,
@@ -151,6 +152,26 @@ export function CaptchaDuelHostView({
   const playerMap = new Map(game.players.map((p) => [p.playerId, p]));
   const activeMatch = game.bracket.find((m) => m.matchId === game.activeMatchId) ?? null;
   const secs = Math.ceil(remainingMs / 1000);
+  const isDense = game.players.length > 8;
+
+  const bracketRounds = (() => {
+    const grouped = new Map<number, typeof game.bracket>();
+    for (const m of game.bracket) {
+      const list = grouped.get(m.roundIndex) ?? [];
+      list.push(m);
+      grouped.set(m.roundIndex, list);
+    }
+    return [...grouped.entries()].sort((a, b) => a[0] - b[0]);
+  })();
+  const totalBracketRounds = bracketRounds.length;
+  const getRoundTitle = (roundIndex: number) => {
+    const fromEnd = totalBracketRounds - 1 - roundIndex;
+    if (fromEnd === 0) return 'Finals';
+    if (fromEnd === 1) return 'Semifinals';
+    if (fromEnd === 2) return 'Quarterfinals';
+    if (fromEnd === 3) return 'Round of 16';
+    return `Round ${roundIndex + 1}`;
+  };
 
   return (
     <section className="w-full max-w-5xl mx-auto flex flex-col gap-4 animate-pop-in">
@@ -185,19 +206,28 @@ export function CaptchaDuelHostView({
                 },
               ] as const
             ).map((opt) => {
-              const selected = game.mode === opt.id;
+              const disabled = opt.id === 'bracket' && game.players.length < 2;
+              const selected = !disabled && game.mode === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
+                  disabled={disabled}
                   onClick={() => emitMinigameAction('select_mode', { mode: opt.id })}
-                  className="text-left rounded-2xl p-5 cursor-pointer transition-all"
+                  className="text-left rounded-2xl p-5 cursor-pointer transition-all disabled:opacity-45 disabled:cursor-not-allowed"
                   style={{
                     background: selected ? 'rgba(244,114,182,0.18)' : 'rgba(20,16,42,0.85)',
                     border: selected ? '2.5px solid #F472B6' : '1.5px solid rgba(255,255,255,0.12)',
                   }}
                 >
-                  <div className="font-display text-xl font-bold text-white">{opt.title}</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-display text-xl font-bold text-white">{opt.title}</div>
+                    {disabled && (
+                      <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#FF9CB8]">
+                        2+ Players
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs sm:text-sm text-[#C7C2E6] mt-1.5 mb-0">{opt.desc}</p>
                 </button>
               );
@@ -206,7 +236,11 @@ export function CaptchaDuelHostView({
           <div className="flex justify-end">
             <button
               type="button"
-              onClick={() => emitMinigameAction('start', { mode: game.mode })}
+              onClick={() =>
+                emitMinigameAction('start', {
+                  mode: game.players.length < 2 ? 'ffa' : game.mode,
+                })
+              }
               className="btn-tactile btn-primary-gold rounded-2xl px-8 py-3.5 text-lg"
             >
               START CAPTCHA DUEL ▶
@@ -216,32 +250,61 @@ export function CaptchaDuelHostView({
       )}
 
       {game.phase !== 'mode_select' && game.mode === 'bracket' && (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
           {activeMatch && (
-            <div className="arcade-panel rounded-3xl p-6 text-center border-2 border-[#F472B6]/55">
-              <div className="flex items-center justify-between text-xs font-extrabold uppercase text-[#F472B6] mb-3">
+            <div
+              className={`arcade-panel rounded-3xl text-center border-2 border-[#F472B6]/55 ${
+                isDense ? 'p-4' : 'p-6'
+              }`}
+            >
+              <div
+                className={`flex items-center justify-between text-xs font-extrabold uppercase text-[#F472B6] ${
+                  isDense ? 'mb-2' : 'mb-3'
+                }`}
+              >
                 <span>⚔️ {game.bracketRoundLabel}</span>
                 <span className="font-display text-2xl text-[#FFC947]">{secs}s</span>
               </div>
-              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-4">
                 {[activeMatch.player1Id, activeMatch.player2Id].map((pid, idx) => {
                   const pl = pid ? playerMap.get(pid) : null;
                   const score = idx === 0 ? activeMatch.player1Score : activeMatch.player2Score;
                   return (
                     <div
                       key={pid ?? idx}
-                      className={`rounded-2xl p-4 bg-[#16132E] border border-white/10 flex flex-col items-center gap-2 ${
-                        idx === 1 ? 'order-3' : 'order-1'
-                      }`}
+                      className={`rounded-2xl bg-[#16132E] border border-white/10 flex flex-col items-center min-w-0 ${
+                        isDense ? 'p-3 gap-1.5' : 'p-4 gap-2'
+                      } ${idx === 1 ? 'order-3' : 'order-1'}`}
                     >
-                      {pl && <AvatarArt avatarId={pl.avatarId} size={56} className="rounded-2xl" />}
-                      <div className="font-display text-xl font-bold text-white">
-                        {pl?.name ?? 'TBD'}
+                      <div className="w-full flex items-center justify-between gap-2.5 min-w-0">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {pl && (
+                            <AvatarArt
+                              avatarId={pl.avatarId}
+                              size={isDense ? 40 : 56}
+                              className="rounded-2xl shrink-0"
+                            />
+                          )}
+                          <div className="text-left min-w-0">
+                            <div className={`font-display font-bold text-white truncate ${isDense ? 'text-lg' : 'text-xl'}`}>
+                              {pl?.name ?? 'TBD'}
+                            </div>
+                            <span className="text-[11px] text-[#9A93C2] block truncate">First to 8 or most in 35s</span>
+                          </div>
+                        </div>
+                        <div
+                          className={`font-display font-bold text-[#2CEAA3] shrink-0 ${
+                            isDense ? 'text-3xl' : 'text-4xl'
+                          }`}
+                        >
+                          {score}
+                        </div>
                       </div>
-                      <div className="font-display text-4xl font-bold text-[#2CEAA3]">
-                        {score}
-                      </div>
-                      <span className="text-[11px] text-[#9A93C2]">First to 8 or most in 35s</span>
+                      {game.phase === 'active' && pl?.currentChallenge && (
+                        <div className="w-full mt-1">
+                          <CaptchaDisplayBox challenge={pl.currentChallenge} />
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -252,39 +315,82 @@ export function CaptchaDuelHostView({
             </div>
           )}
 
-          {/* Bracket Tree */}
-          <div className="arcade-panel rounded-3xl p-5">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-[#9A93C2] mb-3">
+          {/* Horizontal Column-Per-Round Tournament Tree */}
+          <div className={`arcade-panel rounded-3xl ${isDense ? 'p-4' : 'p-5'}`}>
+            <div className="text-xs font-extrabold uppercase tracking-wider text-[#9A93C2] mb-2.5">
               Tournament Bracket
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {game.bracket.map((m) => {
-                const p1 = m.player1Id ? playerMap.get(m.player1Id) : null;
-                const p2 = m.player2Id ? playerMap.get(m.player2Id) : null;
-                return (
-                  <div
-                    key={m.matchId}
-                    className={`rounded-2xl p-3 border text-xs ${
-                      m.status === 'active'
-                        ? 'bg-[#F472B6]/15 border-[#F472B6]'
-                        : 'bg-[#16132E] border-white/10'
-                    }`}
-                  >
-                    <div className="flex justify-between font-bold text-[#9A93C2] mb-1.5">
-                      <span>Round {m.roundIndex + 1}</span>
-                      <span className="uppercase">{m.status}</span>
-                    </div>
-                    <div className={`flex justify-between py-1 ${m.winnerId && m.winnerId === m.player1Id ? 'text-[#2CEAA3] font-extrabold' : 'text-white'}`}>
-                      <span>{p1?.name ?? 'BYE / TBD'}</span>
-                      <span>{m.player1Score}</span>
-                    </div>
-                    <div className={`flex justify-between py-1 border-t border-white/10 ${m.winnerId && m.winnerId === m.player2Id ? 'text-[#2CEAA3] font-extrabold' : 'text-white'}`}>
-                      <span>{p2?.name ?? 'BYE / TBD'}</span>
-                      <span>{m.player2Score}</span>
-                    </div>
+            <div
+              className={`grid ${
+                totalBracketRounds >= 4
+                  ? 'grid-cols-2 lg:grid-cols-4 gap-2.5'
+                  : totalBracketRounds === 3
+                    ? 'grid-cols-1 sm:grid-cols-3 gap-2.5'
+                    : totalBracketRounds === 2
+                      ? 'grid-cols-1 sm:grid-cols-2 gap-3'
+                      : 'grid-cols-1 max-w-md mx-auto'
+              }`}
+            >
+              {bracketRounds.map(([roundIndex, matches]) => (
+                <div key={roundIndex} className="flex flex-col gap-1.5 min-w-0">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#F472B6] text-center pb-1 border-b border-white/10">
+                    {getRoundTitle(roundIndex)}
                   </div>
-                );
-              })}
+                  <div className="flex-1 flex flex-col justify-around gap-1.5">
+                    {matches.map((m) => {
+                      const p1 = m.player1Id ? playerMap.get(m.player1Id) : null;
+                      const p2 = m.player2Id ? playerMap.get(m.player2Id) : null;
+                      const p1Won = Boolean(m.winnerId && m.winnerId === m.player1Id);
+                      const p2Won = Boolean(m.winnerId && m.winnerId === m.player2Id);
+                      const isActive = m.status === 'active';
+                      return (
+                        <div
+                          key={m.matchId}
+                          className={`rounded-xl px-2.5 py-1.5 text-[11px] border flex items-center justify-between gap-1.5 min-w-0 ${
+                            isActive
+                              ? 'bg-[#F472B6]/18 border-[#F472B6] shadow-[0_0_12px_rgba(244,114,182,0.28)]'
+                              : m.status === 'done'
+                                ? 'bg-[#16132E]/90 border-white/10'
+                                : 'bg-[#131029]/70 border-white/8'
+                          }`}
+                        >
+                          <span
+                            className={`truncate flex-1 ${
+                              p1Won
+                                ? 'text-[#2CEAA3] font-extrabold'
+                                : p2Won
+                                  ? 'text-[#7E78A6] line-through'
+                                  : 'text-white font-semibold'
+                            }`}
+                            title={p1?.name ?? 'BYE / TBD'}
+                          >
+                            {p1?.name ?? 'TBD'}
+                          </span>
+                          <span
+                            className={`shrink-0 font-mono text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-black/35 tabular-nums ${
+                              isActive ? 'text-[#FFC947]' : 'text-[#9A93C2]'
+                            }`}
+                          >
+                            {m.player1Score}-{m.player2Score}
+                          </span>
+                          <span
+                            className={`truncate flex-1 text-right ${
+                              p2Won
+                                ? 'text-[#2CEAA3] font-extrabold'
+                                : p1Won
+                                  ? 'text-[#7E78A6] line-through'
+                                  : 'text-white font-semibold'
+                            }`}
+                            title={p2?.name ?? 'BYE / TBD'}
+                          >
+                            {p2?.name ?? 'BYE'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -298,23 +404,37 @@ export function CaptchaDuelHostView({
             </span>
             <span className="font-display text-3xl font-bold text-[#FFC947]">{secs}s</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div
+            className={`grid ${
+              isDense ? 'grid-cols-2 lg:grid-cols-4 gap-2' : 'grid-cols-1 sm:grid-cols-2 gap-3'
+            }`}
+          >
             {game.players.map((p, i) => (
               <div
                 key={p.playerId}
-                className="rounded-2xl bg-[#16132E] border border-white/10 px-4 py-3 flex items-center justify-between"
+                className={`rounded-2xl bg-[#16132E] border border-white/10 flex items-center justify-between gap-2 ${
+                  isDense ? 'px-2.5 py-2' : 'px-4 py-3'
+                }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="font-display font-bold text-[#FFC947] w-6">#{i + 1}</span>
-                  <AvatarArt avatarId={p.avatarId} size={36} className="rounded-xl shrink-0" />
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-display font-bold text-[#FFC947] text-xs w-5 shrink-0">
+                    #{i + 1}
+                  </span>
+                  <AvatarArt
+                    avatarId={p.avatarId}
+                    size={isDense ? 28 : 36}
+                    className="rounded-xl shrink-0"
+                  />
                   <div className="min-w-0">
-                    <div className="font-bold text-white truncate">{p.name}</div>
-                    <div className="text-[11px] text-[#9A93C2]">
-                      Level {(p.currentChallenge?.difficulty ?? 1)} • {p.mistakes} misses
+                    <div className={`font-bold text-white truncate ${isDense ? 'text-xs' : 'text-sm'}`}>
+                      {p.name}
+                    </div>
+                    <div className="text-[10px] text-[#9A93C2] truncate">
+                      Lv.{p.currentChallenge?.difficulty ?? 1} • {p.mistakes} miss
                     </div>
                   </div>
                 </div>
-                <div className="font-display text-2xl font-bold text-[#2CEAA3]">
+                <div className={`font-display font-bold text-[#2CEAA3] shrink-0 ${isDense ? 'text-lg' : 'text-2xl'}`}>
                   {p.solvedCount}
                 </div>
               </div>
@@ -388,20 +508,21 @@ export function CaptchaDuelPlayerView({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
+                disabled={game.players.length < 2}
                 onClick={() => emitMinigameAction('select_mode', { mode: 'bracket' })}
-                className={`rounded-2xl p-3 text-xs font-extrabold border-2 cursor-pointer ${
-                  game.mode === 'bracket'
+                className={`rounded-2xl p-3 text-xs font-extrabold border-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  game.mode === 'bracket' && game.players.length >= 2
                     ? 'bg-[#F472B6]/25 border-[#F472B6] text-white'
                     : 'bg-[#16132E] border-white/10 text-[#B9B4D9]'
                 }`}
               >
-                ⚔️ 1v1 Bracket
+                ⚔️ 1v1 Bracket{game.players.length < 2 ? ' (2+)' : ''}
               </button>
               <button
                 type="button"
                 onClick={() => emitMinigameAction('select_mode', { mode: 'ffa' })}
                 className={`rounded-2xl p-3 text-xs font-extrabold border-2 cursor-pointer ${
-                  game.mode === 'ffa'
+                  game.mode === 'ffa' || game.players.length < 2
                     ? 'bg-[#F472B6]/25 border-[#F472B6] text-white'
                     : 'bg-[#16132E] border-white/10 text-[#B9B4D9]'
                 }`}
@@ -411,7 +532,11 @@ export function CaptchaDuelPlayerView({
             </div>
             <button
               type="button"
-              onClick={() => emitMinigameAction('start', { mode: game.mode })}
+              onClick={() =>
+                emitMinigameAction('start', {
+                  mode: game.players.length < 2 ? 'ffa' : game.mode,
+                })
+              }
               className="btn-tactile btn-primary-gold rounded-2xl py-3.5 text-base"
             >
               START ▶
@@ -438,11 +563,14 @@ export function CaptchaDuelPlayerView({
 
   return (
     <div className="w-full max-w-md mx-auto flex flex-col gap-3">
-      <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between text-xs font-extrabold">
+      <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between gap-2 text-xs font-extrabold">
         <span className="text-[#F472B6]">
           {game.mode === 'bracket' ? `⚔️ ${game.bracketRoundLabel ?? 'DUEL'}` : '⚡ FFA RUSH'}
         </span>
-        <span className="text-[#2CEAA3]">{myState.solvedCount} solved</span>
+        <div className="flex items-center gap-2">
+          <PhoneTimerPill phaseEndsAt={game.phaseEndsAt} serverNow={game.serverNow} />
+          <span className="text-[#2CEAA3]">{myState.solvedCount} solved</span>
+        </div>
       </div>
 
       {game.phase === 'active' && myState.currentChallenge ? (
@@ -464,23 +592,58 @@ export function CaptchaDuelPlayerView({
               value={input}
               onChange={(e) => setInput(e.target.value.toUpperCase())}
               placeholder="Type exact code…"
-              className="flex-1 rounded-2xl bg-[#14112B] border-2 border-white/15 focus:border-[#F472B6] focus:outline-none px-4 py-3 text-lg font-mono font-bold text-white uppercase tracking-widest"
+              className="flex-1 min-w-0 rounded-2xl bg-[#14112B] border-2 border-white/15 focus:border-[#F472B6] focus:outline-none px-4 py-3 text-lg font-mono font-bold text-white uppercase tracking-widest"
             />
-            <button type="submit" className="btn-tactile btn-primary-mint rounded-2xl px-5 py-3 text-base">
+            <button type="submit" className="btn-tactile btn-primary-mint shrink-0 rounded-2xl px-5 py-3 text-base">
               GO
             </button>
           </div>
         </form>
       ) : (
-        <div className="arcade-panel rounded-3xl p-8 text-center">
-          <div className="font-display text-2xl font-bold text-white">
-            {myState.eliminated
-              ? 'Eliminated — watch the bracket on TV!'
-              : game.phase === 'countdown'
-                ? 'Duel starting…'
-                : 'Watch the current 1v1 duel on TV!'}
-          </div>
-        </div>
+        (() => {
+          const activeMatch =
+            game.mode === 'bracket'
+              ? game.bracket.find((m) => m.matchId === game.activeMatchId) ??
+                game.bracket.find((m) => m.status === 'active') ??
+                null
+              : null;
+          const p1Name = activeMatch?.player1Id
+            ? game.players.find((p) => p.playerId === activeMatch.player1Id)?.name ?? 'TBD'
+            : 'TBD';
+          const p2Name = activeMatch?.player2Id
+            ? game.players.find((p) => p.playerId === activeMatch.player2Id)?.name ?? 'TBD'
+            : 'TBD';
+          const queue = game.bracket.filter((m) => m.status === 'active' || m.status === 'pending');
+          const myPendingIdx =
+            game.mode === 'bracket' && !myState.eliminated
+              ? queue.findIndex(
+                  (m) => m.status === 'pending' && (m.player1Id === me.id || m.player2Id === me.id)
+                )
+              : -1;
+          const duelsAhead = myPendingIdx >= 0 ? Math.max(1, myPendingIdx) : null;
+
+          return (
+            <div className="arcade-panel rounded-3xl p-6 text-center flex flex-col items-center gap-3">
+              {game.mode === 'bracket' && activeMatch && (
+                <div className="rounded-full bg-[#F472B6]/20 border border-[#F472B6]/55 px-3.5 py-1 text-xs font-extrabold text-[#F9A8D4]">
+                  ⚔️ Now Dueling: {p1Name} vs {p2Name}
+                </div>
+              )}
+              <div className="font-display text-2xl font-bold text-white">
+                {myState.eliminated
+                  ? 'Eliminated — watch the bracket on TV!'
+                  : game.phase === 'countdown'
+                    ? 'Duel starting…'
+                    : 'Watch the current 1v1 duel on TV!'}
+              </div>
+              {duelsAhead !== null && (
+                <div className="rounded-xl bg-[#FFC947]/15 border border-[#FFC947]/45 px-3.5 py-2 text-xs font-extrabold text-[#FFC947]">
+                  You&apos;re up next in {duelsAhead} {duelsAhead === 1 ? 'duel' : 'duels'}!
+                </div>
+              )}
+            </div>
+          );
+        })()
       )}
     </div>
   );

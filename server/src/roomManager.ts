@@ -13,13 +13,16 @@ import {
   type AvatarId,
   type BenchmarkKind,
   type BlackjackState,
+  type BluffBoxState,
   type CaptchaDuelState,
   type ColorMatchState,
   type CompletedMinigameRecord,
   type DinoRunState,
+  type EdmontonTapPack,
   type GameMode,
   type GarticPhoneState,
   type HigherLowerState,
+  type KnockoutArenaState,
   type MinesState,
   type MinigameId,
   type MinigamePrivateState,
@@ -29,10 +32,13 @@ import {
   type PokePriceGuessAck,
   type PokerState,
   type RocketCrashState,
+  type RoomSettings,
   type RoomState,
   type SessionLeaderboardEntry,
   type SessionState,
   type SongBlitzState,
+  type TriviaShowdownState,
+  type VibeCheckState,
   type VoteOutcome,
   type WordChainSubmitAck,
 } from '@friends-box/shared';
@@ -41,6 +47,7 @@ import { BenchmarkGame } from './benchmarkEngine.js';
 import { PokePriceGame } from './pokePriceEngine.js';
 import { EdmontonMapTapGame } from './edmontonMapTapEngine.js';
 import { TcgCsvCatalogService } from './tcgcsvService.js';
+import { HallOfFameService } from './hallOfFame.js';
 import type { ManagedMinigameEngine } from './minigameEngine.js';
 import { PerceptleGame } from './perceptleEngine.js';
 import { DinoRunGame } from './dinoRunEngine.js';
@@ -54,6 +61,10 @@ import { SongBlitzGame } from './songBlitzEngine.js';
 import { HigherLowerGame } from './higherLowerEngine.js';
 import { ColorMatchGame } from './colorMatchEngine.js';
 import { GarticPhoneGame } from './garticPhoneEngine.js';
+import { BluffBoxGame } from './bluffBoxEngine.js';
+import { VibeCheckGame } from './vibeCheckEngine.js';
+import { TriviaShowdownGame } from './triviaShowdownEngine.js';
+import { KnockoutArenaGame } from './knockoutArenaEngine.js';
 
 /** Unambiguous alphabet for readability across a living room (no I or O). */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -128,6 +139,7 @@ interface InternalRoom {
   phase: RoomState['phase'];
   maxPlayers: number;
   players: Map<string, InternalPlayer>;
+  settings: RoomSettings;
   votes: Map<string, MinigameId>;
   activeMinigameId: MinigameId | null;
   lastVoteOutcome: VoteOutcome | null;
@@ -155,15 +167,18 @@ export class RoomManager {
   private readonly rng: () => number;
   private readonly onRoomStateChange?: (code: string) => void;
   readonly pokeCatalog: TcgCsvCatalogService;
+  readonly hallOfFame: HallOfFameService;
 
   constructor(
     rng: () => number = Math.random,
     onRoomStateChange?: (code: string) => void,
-    pokeCatalog: TcgCsvCatalogService = new TcgCsvCatalogService()
+    pokeCatalog: TcgCsvCatalogService = new TcgCsvCatalogService(),
+    hallOfFame: HallOfFameService = new HallOfFameService()
   ) {
     this.rng = rng;
     this.onRoomStateChange = onRoomStateChange;
     this.pokeCatalog = pokeCatalog;
+    this.hallOfFame = hallOfFame;
   }
 
   private getOrderedPlayers(room: InternalRoom): Player[] {
@@ -195,8 +210,10 @@ export class RoomManager {
     }
   }
 
-  private shufflePlayableIds(): MinigameId[] {
-    const copy = [...PLAYABLE_MINIGAME_IDS];
+  private shufflePlayableIds(disabled: readonly MinigameId[] = []): MinigameId[] {
+    const disabledSet = new Set(disabled);
+    const filtered = PLAYABLE_MINIGAME_IDS.filter((id) => !disabledSet.has(id));
+    const copy = filtered.length > 0 ? [...filtered] : [...PLAYABLE_MINIGAME_IDS];
     for (let i = copy.length - 1; i > 0; i--) {
       const j = Math.floor(this.rng() * (i + 1));
       [copy[i], copy[j]] = [copy[j], copy[i]];
@@ -204,15 +221,32 @@ export class RoomManager {
     return copy;
   }
 
-  private createFreshSession(mode: GameMode, startedAt: number | null): InternalSession {
+  private getTimerMultiplier(settings: RoomSettings): number {
+    if (settings.timerSpeed === 'chill') return 1.45;
+    if (settings.timerSpeed === 'turbo') return 0.75;
+    return 1;
+  }
+
+  private createFreshSession(
+    mode: GameMode,
+    startedAt: number | null,
+    settings: RoomSettings = { blitzTargetGames: 5, timerSpeed: 'normal', disabledMinigames: [] }
+  ): InternalSession {
     const def = GAME_MODE_MAP[mode];
+    const queue = mode === 'full' ? this.shufflePlayableIds(settings.disabledMinigames) : [];
+    const targetGames =
+      mode === 'blitz'
+        ? settings.blitzTargetGames
+        : mode === 'full'
+          ? queue.length
+          : def.targetGames;
     return {
       mode,
-      targetGames: def.targetGames,
+      targetGames,
       gamesCompleted: 0,
       currentGameRecorded: false,
       playedMinigameIds: [],
-      queue: mode === 'full' ? this.shufflePlayableIds() : [],
+      queue,
       standings: new Map(),
       history: [],
       startedAt,
@@ -430,6 +464,205 @@ export class RoomManager {
       winningDetail: outcome.winningDetail,
       completedAt: Date.now(),
     });
+
+    // Persist All-Time Hall of Fame standings & records
+    this.hallOfFame.recordMatchPlacements(
+      outcome.placements.map((p) => ({
+        name: room.players.get(p.playerId)?.name ?? p.name,
+        avatarId: room.players.get(p.playerId)?.avatarId ?? p.avatarId,
+        rank: p.rank,
+        pointsAwarded: SESSION_POINTS_BY_RANK[p.rank] ?? 0,
+      }))
+    );
+    this.recordHallOfFameHighlights(room);
+  }
+
+  private recordHallOfFameHighlights(room: InternalRoom): void {
+    const gameId = room.activeMinigameId;
+    if (!gameId) return;
+
+    if (room.benchmarkGame) {
+      const st = room.benchmarkGame.getState();
+      if (st.kind === 'reaction-time') {
+        for (const p of st.players) {
+          if (p.level > 0 && p.bestMetric !== null && p.bestMetric > 60) {
+            this.hallOfFame.maybeUpdateRecord({
+              key: 'fastest_reaction',
+              label: 'Fastest Reaction',
+              icon: '⚡',
+              playerName: p.name,
+              avatarId: p.avatarId,
+              numericValue: p.bestMetric,
+              displayValue: `${Math.round(p.bestMetric)} ms`,
+              lowerIsBetter: true,
+            });
+          }
+        }
+      } else if (st.kind === 'typing-test') {
+        for (const p of st.players) {
+          if (p.bestMetric !== null && p.bestMetric > 0) {
+            this.hallOfFame.maybeUpdateRecord({
+              key: 'highest_typing',
+              label: 'Fastest Typing',
+              icon: '⌨️',
+              playerName: p.name,
+              avatarId: p.avatarId,
+              numericValue: p.bestMetric,
+              displayValue: `${Math.round(p.bestMetric)} WPM`,
+            });
+          }
+        }
+      }
+    } else if (room.edmontonTapGame) {
+      const st = room.edmontonTapGame.getState();
+      for (const p of st.players) {
+        if (p.bestDistanceKm !== null && p.bestDistanceKm >= 0) {
+          const disp =
+            p.bestDistanceKm < 1
+              ? `${Math.round(p.bestDistanceKm * 1000)} m`
+              : `${p.bestDistanceKm.toFixed(2)} km`;
+          this.hallOfFame.maybeUpdateRecord({
+            key: 'closest_yeg_pin',
+            label: 'Closest YEG Pin',
+            icon: '📍',
+            playerName: p.name,
+            avatarId: p.avatarId,
+            numericValue: p.bestDistanceKm,
+            displayValue: disp,
+            lowerIsBetter: true,
+          });
+        }
+      }
+    } else if (room.customGame) {
+      if (gameId === 'perceptle') {
+        const st = room.customGame.getState() as PerceptleState;
+        for (const p of st.players) {
+          if (p.totalScore > 0) {
+            this.hallOfFame.maybeUpdateRecord({
+              key: 'highest_perceptle',
+              label: 'Top Perceptle',
+              icon: '🎯',
+              playerName: p.name,
+              avatarId: p.avatarId,
+              numericValue: p.totalScore,
+              displayValue: `${p.totalScore} / 500 (${p.grade})`,
+            });
+          }
+        }
+      } else if (gameId === 'dino-run') {
+        const st = room.customGame.getState() as DinoRunState;
+        for (const p of st.players) {
+          if (p.distance > 0) {
+            this.hallOfFame.maybeUpdateRecord({
+              key: 'longest_dino',
+              label: 'Longest Dino Run',
+              icon: '🦖',
+              playerName: p.name,
+              avatarId: p.avatarId,
+              numericValue: p.distance,
+              displayValue: `${p.distance} m`,
+            });
+          }
+        }
+      } else if (gameId === 'color-match') {
+        const st = room.customGame.getState() as ColorMatchState;
+        for (const p of st.players) {
+          if (p.score > 0) {
+            this.hallOfFame.maybeUpdateRecord({
+              key: 'best_color_match',
+              label: 'Top Color Match',
+              icon: '🎨',
+              playerName: p.name,
+              avatarId: p.avatarId,
+              numericValue: p.score,
+              displayValue: `${p.score.toLocaleString()} pts`,
+            });
+          }
+        }
+      } else if (
+        gameId === 'blackjack' ||
+        gameId === 'poker' ||
+        gameId === 'mines' ||
+        gameId === 'rocket-crash'
+      ) {
+        const st = room.customGame.getState() as {
+          players: Array<{ name: string; avatarId: AvatarId; profit: number; isBot?: boolean }>;
+        };
+        for (const p of st.players) {
+          if (!p.isBot && p.profit > 0) {
+            this.hallOfFame.maybeUpdateRecord({
+              key: 'biggest_casino',
+              label: 'Biggest Casino Profit',
+              icon: '🎰',
+              playerName: p.name,
+              avatarId: p.avatarId,
+              numericValue: p.profit,
+              displayValue: `+$${p.profit.toLocaleString()}`,
+            });
+          }
+        }
+      } else if (gameId === 'bluff-box') {
+        const st = room.customGame.getState() as BluffBoxState;
+        for (const p of st.players) {
+          if (p.score > 0) {
+            this.hallOfFame.maybeUpdateRecord({
+              key: 'best_bluff_box',
+              label: 'Master Bluffer',
+              icon: '🎭',
+              playerName: p.name,
+              avatarId: p.avatarId,
+              numericValue: p.score,
+              displayValue: `${p.score.toLocaleString()} pts`,
+            });
+          }
+        }
+      } else if (gameId === 'vibe-check') {
+        const st = room.customGame.getState() as VibeCheckState;
+        for (const p of st.players) {
+          if (p.score > 0) {
+            this.hallOfFame.maybeUpdateRecord({
+              key: 'best_vibe_check',
+              label: 'Top Mind-Reader',
+              icon: '📡',
+              playerName: p.name,
+              avatarId: p.avatarId,
+              numericValue: p.score,
+              displayValue: `${p.score.toLocaleString()} pts`,
+            });
+          }
+        }
+      } else if (gameId === 'trivia-showdown') {
+        const st = room.customGame.getState() as TriviaShowdownState;
+        for (const p of st.players) {
+          if (p.score > 0) {
+            this.hallOfFame.maybeUpdateRecord({
+              key: 'best_trivia_showdown',
+              label: 'Trivia Legend',
+              icon: '❓',
+              playerName: p.name,
+              avatarId: p.avatarId,
+              numericValue: p.score,
+              displayValue: `${p.score.toLocaleString()} pts`,
+            });
+          }
+        }
+      } else if (gameId === 'knockout-arena') {
+        const st = room.customGame.getState() as KnockoutArenaState;
+        for (const p of st.players) {
+          if (!p.isBot && p.knockouts > 0) {
+            this.hallOfFame.maybeUpdateRecord({
+              key: 'most_knockouts',
+              label: 'Ring-Out Champ',
+              icon: '💥',
+              playerName: p.name,
+              avatarId: p.avatarId,
+              numericValue: p.knockouts,
+              displayValue: `${p.knockouts} KO${p.knockouts === 1 ? '' : 's'}`,
+            });
+          }
+        }
+      }
+    }
   }
 
   private serializeLeaderboard(
@@ -524,11 +757,15 @@ export class RoomManager {
     });
   }
 
-  private startEdmontonTap(room: InternalRoom): void {
+  private startEdmontonTap(
+    room: InternalRoom,
+    pack: EdmontonTapPack = 'all'
+  ): void {
     this.stopMinigame(room);
     const players = this.getOrderedPlayers(room);
     room.edmontonTapGame = new EdmontonMapTapGame(players, {
       totalRounds: 5,
+      pack,
       rng: this.rng,
       onStateChange: () => {
         room.lastActivityAt = Date.now();
@@ -539,10 +776,15 @@ export class RoomManager {
   }
 
   private startCustomMinigame(room: InternalRoom, gameId: MinigameId): boolean {
+    const prevTriviaPack =
+      gameId === 'trivia-showdown' && room.customGame?.kind === 'trivia-showdown'
+        ? (room.customGame.getState() as TriviaShowdownState).pack
+        : undefined;
     this.stopMinigame(room);
     const players = this.getOrderedPlayers(room);
     const callbacks = {
       rng: this.rng,
+      timerMultiplier: this.getTimerMultiplier(room.settings),
       onStateChange: () => {
         room.lastActivityAt = Date.now();
         this.maybeRecordActiveGameResult(room);
@@ -586,6 +828,21 @@ export class RoomManager {
         return true;
       case 'gartic-phone':
         room.customGame = new GarticPhoneGame(players, callbacks);
+        return true;
+      case 'bluff-box':
+        room.customGame = new BluffBoxGame(players, callbacks);
+        return true;
+      case 'vibe-check':
+        room.customGame = new VibeCheckGame(players, callbacks);
+        return true;
+      case 'trivia-showdown':
+        room.customGame = new TriviaShowdownGame(players, {
+          ...callbacks,
+          initialPack: prevTriviaPack,
+        });
+        return true;
+      case 'knockout-arena':
+        room.customGame = new KnockoutArenaGame(players, callbacks);
         return true;
       default:
         return false;
@@ -654,6 +911,11 @@ export class RoomManager {
       phase: room.phase,
       maxPlayers: room.maxPlayers,
       players,
+      settings: {
+        blitzTargetGames: room.settings.blitzTargetGames,
+        timerSpeed: room.settings.timerSpeed,
+        disabledMinigames: [...room.settings.disabledMinigames],
+      },
       votes,
       activeMinigameId: room.activeMinigameId,
       lastVoteOutcome: room.lastVoteOutcome,
@@ -710,6 +972,22 @@ export class RoomManager {
         room.customGame?.kind === 'gartic-phone'
           ? (room.customGame.getState() as GarticPhoneState)
           : null,
+      bluffBox:
+        room.customGame?.kind === 'bluff-box'
+          ? (room.customGame.getState() as BluffBoxState)
+          : null,
+      vibeCheck:
+        room.customGame?.kind === 'vibe-check'
+          ? (room.customGame.getState() as VibeCheckState)
+          : null,
+      triviaShowdown:
+        room.customGame?.kind === 'trivia-showdown'
+          ? (room.customGame.getState() as TriviaShowdownState)
+          : null,
+      knockoutArena:
+        room.customGame?.kind === 'knockout-arena'
+          ? (room.customGame.getState() as KnockoutArenaState)
+          : null,
       session,
       modeLeaderboards,
       createdAt: room.createdAt,
@@ -748,6 +1026,11 @@ export class RoomManager {
       phase: 'lobby',
       maxPlayers: MAX_PLAYERS,
       players: new Map(),
+      settings: {
+        blitzTargetGames: 5,
+        timerSpeed: 'normal',
+        disabledMinigames: [],
+      },
       votes: new Map(),
       activeMinigameId: null,
       lastVoteOutcome: null,
@@ -892,6 +1175,7 @@ export class RoomManager {
     room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
     room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
     room.edmontonTapGame?.syncPlayers(this.getOrderedPlayers(room));
+    room.customGame?.syncPlayers(this.getOrderedPlayers(room));
 
     const { socketId: _s, ...publicPlayer } = player;
     return { ok: true, room: this.toPublicState(room), player: publicPlayer };
@@ -932,10 +1216,76 @@ export class RoomManager {
     ) {
       room.session = this.createFreshSession(
         mode,
-        room.phase === 'voting' ? Date.now() : null
+        room.phase === 'voting' ? Date.now() : null,
+        room.settings
       );
     } else {
-      room.session = this.createFreshSession(mode, Date.now());
+      room.session = this.createFreshSession(mode, Date.now(), room.settings);
+    }
+    room.lastActivityAt = Date.now();
+    return { ok: true, room: this.toPublicState(room) };
+  }
+
+  updateSettings(
+    code: string,
+    patch: Partial<RoomSettings>
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+
+    if (
+      patch.blitzTargetGames === 3 ||
+      patch.blitzTargetGames === 5 ||
+      patch.blitzTargetGames === 7
+    ) {
+      room.settings.blitzTargetGames = patch.blitzTargetGames;
+    }
+    if (
+      patch.timerSpeed === 'chill' ||
+      patch.timerSpeed === 'normal' ||
+      patch.timerSpeed === 'turbo'
+    ) {
+      room.settings.timerSpeed = patch.timerSpeed;
+    }
+    if (Array.isArray(patch.disabledMinigames)) {
+      const valid = patch.disabledMinigames.filter((id): id is MinigameId =>
+        isValidMinigameId(id)
+      );
+      if (valid.length < PLAYABLE_MINIGAME_IDS.length) {
+        room.settings.disabledMinigames = Array.from(new Set(valid));
+      }
+    }
+
+    if (room.phase === 'lobby' || room.session.gamesCompleted === 0) {
+      room.session = this.createFreshSession(
+        room.session.mode,
+        room.session.startedAt,
+        room.settings
+      );
+    }
+    room.lastActivityAt = Date.now();
+    return { ok: true, room: this.toPublicState(room) };
+  }
+
+  skipActiveRound(
+    code: string
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room || room.phase !== 'in_game' || !room.activeMinigameId) {
+      return { ok: false, error: 'No active minigame to skip.' };
+    }
+    if (room.customGame?.skipRound) {
+      room.customGame.skipRound();
+    } else if (room.edmontonTapGame) {
+      room.edmontonTapGame.skipCurrentRound();
+    } else if (room.pokePriceGame) {
+      room.pokePriceGame.skipCurrentRound();
+    } else if (room.wordChainGame) {
+      room.wordChainGame.skipCurrentRound();
+    } else if (room.benchmarkGame) {
+      room.benchmarkGame.skipCurrentRound();
+    } else {
+      return { ok: false, error: 'Round skip is not available for this game.' };
     }
     room.lastActivityAt = Date.now();
     return { ok: true, room: this.toPublicState(room) };
@@ -955,7 +1305,7 @@ export class RoomManager {
     room.votes.clear();
     room.lastVoteOutcome = null;
     room.shellPings = [];
-    room.session = this.createFreshSession(mode, Date.now());
+    room.session = this.createFreshSession(mode, Date.now(), room.settings);
     room.lastActivityAt = Date.now();
 
     // Full mode plays through all playable minigames automatically via its shuffled tour queue
@@ -1365,20 +1715,31 @@ export class RoomManager {
   }
 
   restartEdmontonTap(
-    code: string
+    code: string,
+    pack?: EdmontonTapPack
   ): { ok: true; room: RoomState } | { ok: false; error: string } {
     const room = this.rooms.get(code);
     if (!room) return { ok: false, error: 'Room not found.' };
     if (room.phase !== 'in_game' || room.activeMinigameId !== 'edmonton-tap') {
       return { ok: false, error: 'YEG Map Tap is not active.' };
     }
+    const nextPack = pack ?? room.edmontonTapGame?.getState().pack ?? 'all';
     this.maybeRecordActiveGameResult(room);
     if (!this.isSessionComplete(room.session)) {
       room.session.currentGameRecorded = false;
     }
-    this.startEdmontonTap(room);
+    this.startEdmontonTap(room, nextPack);
     room.lastActivityAt = Date.now();
     return { ok: true, room: this.toPublicState(room) };
+  }
+
+  getPlayerInfo(code: string, playerId: string): Player | null {
+    const room = this.rooms.get(code);
+    if (!room) return null;
+    const p = room.players.get(playerId);
+    if (!p) return null;
+    const { socketId: _s, ...pub } = p;
+    return pub;
   }
 
   handleMinigameAction(
@@ -1481,6 +1842,7 @@ export class RoomManager {
     room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
     room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
     room.edmontonTapGame?.syncPlayers(this.getOrderedPlayers(room));
+    room.customGame?.syncPlayers(this.getOrderedPlayers(room));
 
     return { room: this.toPublicState(room), removedSocketId };
   }
@@ -1510,6 +1872,7 @@ export class RoomManager {
         room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
         room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
         room.edmontonTapGame?.syncPlayers(this.getOrderedPlayers(room));
+        room.customGame?.syncPlayers(this.getOrderedPlayers(room));
         return { code: room.code, room: this.toPublicState(room) };
       }
     }
@@ -1537,6 +1900,7 @@ export class RoomManager {
         room.benchmarkGame?.syncPlayers(this.getOrderedPlayers(room));
         room.pokePriceGame?.syncPlayers(this.getOrderedPlayers(room));
         room.edmontonTapGame?.syncPlayers(this.getOrderedPlayers(room));
+        room.customGame?.syncPlayers(this.getOrderedPlayers(room));
       }
     }
   }

@@ -235,6 +235,25 @@ export function WordChainHostView({
 }: HostMinigameProps) {
   const game = room.wordChain;
   const { remainingMs, progress } = usePhaseTimer(game);
+  const [typingIds, setTypingIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const socket = getSocket();
+    const onTyping = ({ playerId, isTyping }: { playerId: string; isTyping: boolean }) => {
+      setTypingIds((prev) => {
+        if (Boolean(prev[playerId]) === isTyping) return prev;
+        return { ...prev, [playerId]: isTyping };
+      });
+    };
+    socket.on('word_chain:typing_state', onTyping);
+    return () => {
+      socket.off('word_chain:typing_state', onTyping);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (game?.phase !== 'active') setTypingIds({});
+  }, [game?.phase, game?.roundNumber]);
 
   function handlePlayAgain() {
     getSocket().emit('word_chain:play_again');
@@ -269,6 +288,7 @@ export function WordChainHostView({
   const alivePlayers = game.players.filter((p) => !p.eliminated);
   const lockedInSet = new Set(game.lockedInPlayerIds);
   const lastSummary = game.lastRoundSummary;
+  const isDense = game.players.length > 8;
 
   const countdownSec = Math.max(1, Math.ceil(remainingMs / 1000));
 
@@ -443,7 +463,13 @@ export function WordChainHostView({
           </div>
 
           {lastSummary.submissions.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div
+              className={`grid ${
+                isDense
+                  ? 'grid-cols-2 lg:grid-cols-4 gap-2'
+                  : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5'
+              }`}
+            >
               {lastSummary.submissions.map((sub) => {
                 const reason = lastSummary.lossReasons[sub.playerId];
                 const isFastest =
@@ -452,7 +478,9 @@ export function WordChainHostView({
                 return (
                   <div
                     key={sub.playerId}
-                    className={`rounded-2xl p-3 border flex items-center justify-between gap-3 animate-pop-in ${
+                    className={`rounded-2xl border flex items-center justify-between gap-2 animate-pop-in ${
+                      isDense ? 'p-2' : 'p-3 gap-3'
+                    } ${
                       reason === 'slowest'
                         ? 'bg-[#FF5C8A]/14 border-[#FF5C8A]/55'
                         : isFastest
@@ -460,38 +488,38 @@ export function WordChainHostView({
                           : 'bg-[#171430]/90 border-white/10'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className={`flex items-center min-w-0 ${isDense ? 'gap-2' : 'gap-2.5'}`}>
                       <AvatarArt
                         avatarId={sub.avatarId}
-                        size={36}
+                        size={isDense ? 26 : 36}
                         className="rounded-xl shrink-0"
                       />
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold text-[#B9B4D9] truncate">
+                        <div className="flex items-center gap-1">
+                          <span className={`font-bold text-[#B9B4D9] truncate ${isDense ? 'text-[11px]' : 'text-xs'}`}>
                             #{sub.rank} {sub.playerName}
                           </span>
                           {isFastest && (
-                            <span className="text-[10px] font-extrabold rounded-full bg-[#2CEAA3] text-[#0D211B] px-1.5 py-0.5">
-                              FASTEST
+                            <span className="text-[9px] font-extrabold rounded-full bg-[#2CEAA3] text-[#0D211B] px-1.5 py-0.5 shrink-0">
+                              FAST
                             </span>
                           )}
                           {reason === 'slowest' && (
-                            <span className="text-[10px] font-extrabold rounded-full bg-[#FF5C8A] text-white px-1.5 py-0.5">
-                              SLOWEST -1♥
+                            <span className="text-[9px] font-extrabold rounded-full bg-[#FF5C8A] text-white px-1.5 py-0.5 shrink-0">
+                              -1♥
                             </span>
                           )}
                         </div>
-                        <div className="font-display text-lg text-white tracking-wide truncate">
+                        <div className={`font-display text-white tracking-wide truncate ${isDense ? 'text-sm' : 'text-lg'}`}>
                           {sub.answer}
                         </div>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-xs font-bold text-[#9CD1FF] tabular-nums">
+                      <div className={`font-bold text-[#9CD1FF] tabular-nums ${isDense ? 'text-[10px]' : 'text-xs'}`}>
                         {formatSeconds(sub.elapsedMs)}s
                       </div>
-                      <div className="text-xs font-extrabold text-[#2CEAA3]">
+                      <div className={`font-extrabold text-[#2CEAA3] ${isDense ? 'text-[10px]' : 'text-xs'}`}>
                         +{sub.pointsAwarded}
                       </div>
                     </div>
@@ -541,13 +569,20 @@ export function WordChainHostView({
                 ? `${winners[0].name} Survived ${game.roundNumber} Round${game.roundNumber === 1 ? '' : 's'}!`
                 : `${winners[0].name} Wins!`
               : winners.length > 1
-                ? `Tie Champions: ${winners.map((w) => w.name).join(' & ')}!`
+                ? `Tie Champions: ${
+                    winners.length > 3
+                      ? `${winners
+                          .slice(0, 3)
+                          .map((w) => w.name)
+                          .join(', ')} +${winners.length - 3} more`
+                      : winners.map((w) => w.name).join(' & ')
+                  }!`
                 : 'Game Over!'}
           </h1>
 
           {winners.length > 0 && (
             <div className="flex flex-wrap items-center justify-center gap-4">
-              {winners.map((w) => (
+              {winners.slice(0, 6).map((w) => (
                 <div
                   key={w.playerId}
                   className="flex flex-col items-center gap-1.5 animate-pop-in"
@@ -564,32 +599,40 @@ export function WordChainHostView({
           )}
 
           {/* Standings */}
-          <div className="w-full max-w-2xl grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left mt-1">
+          <div
+            className={
+              isDense
+                ? 'w-full grid grid-cols-2 lg:grid-cols-4 gap-2 text-left mt-1'
+                : 'w-full max-w-2xl grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left mt-1'
+            }
+          >
             {sortedLeaderboard.map((p, idx) => (
               <div
                 key={p.playerId}
-                className="rounded-2xl bg-[#16132E]/90 border border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-2"
+                className={`rounded-2xl bg-[#16132E]/90 border border-white/10 flex items-center justify-between gap-2 ${
+                  isDense ? 'px-2.5 py-2' : 'px-3.5 py-2.5'
+                }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="font-display text-sm text-[#9A93C2] w-5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`font-display text-[#9A93C2] shrink-0 ${isDense ? 'text-xs w-5' : 'text-sm w-5'}`}>
                     #{idx + 1}
                   </span>
                   <AvatarArt
                     avatarId={p.avatarId}
-                    size={32}
+                    size={isDense ? 26 : 32}
                     className="rounded-lg shrink-0"
                   />
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-white truncate">
+                    <div className={`font-bold text-white truncate ${isDense ? 'text-xs' : 'text-sm'}`}>
                       {p.name}
                     </div>
-                    <div className="text-[11px] text-[#9A93C2]">
+                    <div className="text-[10px] text-[#9A93C2] truncate">
                       {p.wordsSubmitted} solved
-                      {p.fastestMs !== null ? ` • best ${formatSeconds(p.fastestMs)}s` : ''}
+                      {p.fastestMs !== null ? ` • ${formatSeconds(p.fastestMs)}s` : ''}
                     </div>
                   </div>
                 </div>
-                <span className="font-display text-base text-[#FFC947] shrink-0">
+                <span className={`font-display text-[#FFC947] shrink-0 ${isDense ? 'text-sm' : 'text-base'}`}>
                   {p.score.toLocaleString()}
                 </span>
               </div>
@@ -648,8 +691,10 @@ export function WordChainHostView({
         </div>
       )}
 
-      {/* Live 16-Player Roster */}
-      {game.players.length > 0 && game.phase !== 'game_over' && (
+      {/* Live 16-Player Roster (hidden during round_result when >8 players to avoid duplicating results grid) */}
+      {game.players.length > 0 &&
+        game.phase !== 'game_over' &&
+        !(game.phase === 'round_result' && isDense) && (
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-2.5">
           {game.players.map((p: WordChainPlayerState) => {
             const isLocked = game.phase === 'active' && lockedInSet.has(p.playerId);
@@ -709,6 +754,10 @@ export function WordChainHostView({
                     <span className="rounded-full bg-[#FF5C8A] text-white px-2 py-0.5 text-[10px] font-extrabold">
                       -1 ♥
                     </span>
+                  ) : game.phase === 'active' && typingIds[p.playerId] ? (
+                    <span className="rounded-full bg-[#4EA8FF]/20 border border-[#4EA8FF]/45 px-2 py-0.5 text-[10px] font-extrabold text-[#9AD0FF] animate-pulse">
+                      ✍️ typing…
+                    </span>
                   ) : game.phase === 'active' ? (
                     <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#FFC947] animate-pulse" />
                   ) : null}
@@ -747,6 +796,15 @@ export function WordChainPlayerView({
   } | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const typingTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (typingTimerRef.current) {
+        window.clearTimeout(typingTimerRef.current);
+      }
+    };
+  }, []);
 
   // Clear input & focus automatically at the start of every active round
   useEffect(() => {
@@ -792,11 +850,28 @@ export function WordChainPlayerView({
   const aliveCount = game.players.filter((p) => !p.eliminated).length;
   const isMath = game.prompt?.kind === 'math';
 
+  function notifyTyping(nextVal: string) {
+    const socket = getSocket();
+    if (typingTimerRef.current) {
+      window.clearTimeout(typingTimerRef.current);
+      typingTimerRef.current = null;
+    }
+    if (nextVal.trim().length > 0) {
+      socket.emit('word_chain:typing', { isTyping: true });
+      typingTimerRef.current = window.setTimeout(() => {
+        socket.emit('word_chain:typing', { isTyping: false });
+      }, 1600);
+    } else {
+      socket.emit('word_chain:typing', { isTyping: false });
+    }
+  }
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!game || game.phase !== 'active' || isEliminated || isLockedIn || submitting) {
       return;
     }
+    notifyTyping('');
 
     const trimmed = input.trim();
     if (!trimmed) {
@@ -1012,6 +1087,7 @@ export function WordChainPlayerView({
                       value={input}
                       onChange={(e) => {
                         setInput(e.target.value);
+                        notifyTyping(e.target.value);
                         if (error) setError(null);
                       }}
                       placeholder={

@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { DrawStroke, PictionaryPrivateState } from '@friends-box/shared';
 import type { HostMinigameProps, PlayerMinigameProps } from './EmptyMinigameShell';
 import { AvatarArt } from '../components/AvatarArt';
+import { FullscreenToggleButton } from '../components/PartyEffects';
 import {
   HostGameOverPodium,
   HostGameTopBar,
+  PhoneTimerPill,
   emitMinigameAction,
   emitMinigamePlayAgain,
   useCountdownMs,
@@ -58,6 +60,11 @@ function SketchCanvas({
 
     const all = extra ? [...strokes, extra] : strokes;
     for (const s of all) {
+      if (s.isFill) {
+        ctx.fillStyle = s.color;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        continue;
+      }
       if (s.points.length === 0) continue;
       ctx.strokeStyle = s.color;
       ctx.lineWidth = s.size;
@@ -129,6 +136,13 @@ function SketchCanvas({
         activeStrokeRef.current = null;
         onStrokeComplete?.(finished);
       }}
+      onPointerCancel={() => {
+        if (!editable || !drawingRef.current || !activeStrokeRef.current) return;
+        drawingRef.current = false;
+        const finished = activeStrokeRef.current;
+        activeStrokeRef.current = null;
+        onStrokeComplete?.(finished);
+      }}
       className={`w-full aspect-[640/420] rounded-2xl border-2 border-[#FB923C]/50 bg-[#FFFDF7] touch-none ${
         editable ? 'cursor-crosshair' : ''
       }`}
@@ -165,6 +179,9 @@ export function PictionaryHostView({
   }
 
   const secs = Math.ceil(remainingMs / 1000);
+  const isDense = game.players.length > 8;
+  const guessers = game.players.filter((p) => p.playerId !== game.drawerId);
+  const solvedGuessers = guessers.filter((p) => p.guessedCurrentRound);
 
   return (
     <section className="w-full max-w-6xl mx-auto flex flex-col gap-4 animate-pop-in">
@@ -213,6 +230,16 @@ export function PictionaryHostView({
             <div className="text-xs font-extrabold uppercase tracking-wider text-[#9A93C2] mb-2">
               Live Guesses
             </div>
+            {game.phase !== 'word_select' && (
+              <div className="rounded-xl bg-[#2CEAA3]/15 border border-[#2CEAA3]/45 px-2.5 py-1.5 text-[11px] font-extrabold text-[#2CEAA3] mb-2 leading-snug">
+                ✓ Guessed ({solvedGuessers.length}/{guessers.length}):{' '}
+                <span className="font-bold text-[#D1FAE5]">
+                  {solvedGuessers.length > 0
+                    ? solvedGuessers.map((p) => p.name).join(', ')
+                    : 'Waiting for first solve…'}
+                </span>
+              </div>
+            )}
             <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto">
               {game.guesses.length === 0 ? (
                 <p className="text-xs text-[#7E78A6] m-0">Type guesses on your phone…</p>
@@ -238,23 +265,37 @@ export function PictionaryHostView({
             <div className="text-xs font-extrabold uppercase tracking-wider text-[#9A93C2]">
               Scores
             </div>
-            {game.players.map((p) => (
-              <div
-                key={p.playerId}
-                className="flex items-center justify-between gap-2 text-xs bg-[#16132E] rounded-xl px-3 py-2"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <AvatarArt avatarId={p.avatarId} size={26} className="rounded-lg shrink-0" />
-                  <span className="font-bold text-white truncate">
-                    {p.name}
-                    {p.playerId === game.drawerId ? ' 🎨' : p.guessedCurrentRound ? ' ✓' : ''}
+            <div
+              className={
+                isDense
+                  ? 'grid grid-cols-2 gap-1.5 max-h-[320px] overflow-y-auto pr-0.5'
+                  : 'flex flex-col gap-2'
+              }
+            >
+              {game.players.map((p) => (
+                <div
+                  key={p.playerId}
+                  className={`flex items-center justify-between gap-1.5 text-xs bg-[#16132E] rounded-xl ${
+                    isDense ? 'px-2 py-1.5' : 'px-3 py-2'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <AvatarArt
+                      avatarId={p.avatarId}
+                      size={isDense ? 22 : 26}
+                      className="rounded-lg shrink-0"
+                    />
+                    <span className="font-bold text-white truncate">
+                      {p.name}
+                      {p.playerId === game.drawerId ? ' 🎨' : p.guessedCurrentRound ? ' ✓' : ''}
+                    </span>
+                  </div>
+                  <span className="font-display font-bold text-[#2CEAA3] text-sm shrink-0">
+                    {p.score}
                   </span>
                 </div>
-                <span className="font-display font-bold text-[#2CEAA3] text-sm">
-                  {p.score}
-                </span>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -307,14 +348,24 @@ export function PictionaryPlayerView({
   }
 
   const isDrawer = game.drawerId === me.id;
+  const activeCanvasBg = (() => {
+    for (let i = game.strokes.length - 1; i >= 0; i--) {
+      if (game.strokes[i].isFill) return game.strokes[i].color;
+    }
+    return '#FFFDF7';
+  })();
 
   return (
     <div className="w-full max-w-md mx-auto flex flex-col gap-3">
-      <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between text-xs font-extrabold">
-        <span className="text-[#FB923C]">
+      <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between text-xs font-extrabold gap-2">
+        <span className="text-[#FB923C] truncate">
           Round {game.roundNumber}/{game.totalRounds} • {game.category}
         </span>
-        <span className="text-[#2CEAA3]">{myState.score} pts</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <PhoneTimerPill phaseEndsAt={game.phaseEndsAt} serverNow={game.serverNow} />
+          <span className="text-[#2CEAA3]">{myState.score} pts</span>
+          <FullscreenToggleButton />
+        </div>
       </div>
 
       {isDrawer ? (
@@ -385,35 +436,70 @@ export function PictionaryPlayerView({
                   />
                 ))}
               </div>
-              <div className="flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5">
-                  {[4, 8, 16].map((sz) => (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1">
+                    {[4, 8, 16].map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => setSize(sz)}
+                        className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold border cursor-pointer ${
+                          size === sz
+                            ? 'bg-[#FFC947] text-[#17122B] border-[#FFC947]'
+                            : 'bg-white/10 text-white border-white/15'
+                        }`}
+                      >
+                        {sz === 4 ? 'Small' : sz === 8 ? 'Med' : 'Large'}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1">
                     <button
-                      key={sz}
                       type="button"
-                      onClick={() => setSize(sz)}
+                      onClick={() => {
+                        setColor(activeCanvasBg);
+                        setSize(16);
+                      }}
+                      title="Eraser (matches active canvas background)"
                       className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold border cursor-pointer ${
-                        size === sz
+                        color === activeCanvasBg
                           ? 'bg-[#FFC947] text-[#17122B] border-[#FFC947]'
                           : 'bg-white/10 text-white border-white/15'
                       }`}
                     >
-                      {sz === 4 ? 'Small' : sz === 8 ? 'Med' : 'Large'}
+                      🧽 Eraser
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        emitMinigameAction('stroke', {
+                          id: `fill-${Date.now()}`,
+                          color,
+                          size: 6,
+                          points: [],
+                          isFill: true,
+                        })
+                      }
+                      title="Fill background with active color"
+                      className="rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white border border-white/15 cursor-pointer"
+                    >
+                      🪣 Fill
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => emitMinigameAction('undo')}
-                    className="rounded-lg bg-white/10 px-3 py-1.5 text-[11px] font-bold text-white border border-white/15 cursor-pointer"
+                    className="rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white border border-white/15 cursor-pointer"
                   >
-                    Undo
+                    ↩ Undo
                   </button>
                   <button
                     type="button"
                     onClick={() => emitMinigameAction('clear')}
-                    className="rounded-lg bg-[#FF5C8A]/25 px-3 py-1.5 text-[11px] font-bold text-[#FFC2D3] border border-[#FF5C8A]/45 cursor-pointer"
+                    className="rounded-lg bg-[#FF5C8A]/25 px-2.5 py-1.5 text-[11px] font-bold text-[#FFC2D3] border border-[#FF5C8A]/45 cursor-pointer"
                   >
                     Clear
                   </button>
@@ -456,9 +542,9 @@ export function PictionaryPlayerView({
                 value={guessText}
                 onChange={(e) => setGuessText(e.target.value)}
                 placeholder="Type your guess…"
-                className="flex-1 rounded-2xl bg-[#14112B] border-2 border-white/15 focus:border-[#FB923C] focus:outline-none px-4 py-3 text-base font-bold text-white"
+                className="flex-1 min-w-0 rounded-2xl bg-[#14112B] border-2 border-white/15 focus:border-[#FB923C] focus:outline-none px-4 py-3 text-base font-bold text-white"
               />
-              <button type="submit" className="btn-tactile btn-primary-mint rounded-2xl px-5 py-3 text-sm">
+              <button type="submit" className="btn-tactile btn-primary-mint shrink-0 rounded-2xl px-5 py-3 text-sm">
                 Guess
               </button>
             </form>

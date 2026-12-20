@@ -38,6 +38,7 @@ export class MinesGame implements ManagedMinigameEngine {
   private readonly rng: () => number;
   private readonly now: () => number;
   private readonly onStateChange?: () => void;
+  private readonly timerMultiplier: number;
   private readonly players = new Map<string, InternalMinesPlayer>();
 
   private phase: MinesState['phase'] = 'mode_select';
@@ -47,12 +48,14 @@ export class MinesGame implements ManagedMinigameEngine {
   private phaseDurationMs = 0;
   private winnerIds: string[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private pendingNext: (() => void) | null = null;
   private disposed = false;
 
   constructor(players: Player[], options: EngineCallbacks = {}) {
     this.rng = options.rng ?? Math.random;
     this.now = options.now ?? Date.now;
     this.onStateChange = options.onStateChange;
+    this.timerMultiplier = options.timerMultiplier ?? 1;
 
     for (const p of players) {
       this.players.set(p.id, {
@@ -105,6 +108,7 @@ export class MinesGame implements ManagedMinigameEngine {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pendingNext = null;
   }
 
   private schedule(ms: number, fn: () => void): void {
@@ -113,10 +117,24 @@ export class MinesGame implements ManagedMinigameEngine {
     this.phaseStartedAt = now;
     this.phaseDurationMs = ms;
     this.phaseEndsAt = now + ms;
+    this.pendingNext = fn;
     this.timer = setTimeout(() => {
       if (this.disposed) return;
-      fn();
+      const next = this.pendingNext;
+      this.pendingNext = null;
+      next?.();
     }, ms);
+  }
+
+  skipRound(): void {
+    if (this.disposed || this.phase === 'game_over') return;
+    if (this.phase === 'mode_select') {
+      this.startSelectedMode(this.mode);
+      return;
+    }
+    const next = this.pendingNext;
+    this.clearTimer();
+    next?.();
   }
 
   private emit(): void {
@@ -125,7 +143,8 @@ export class MinesGame implements ManagedMinigameEngine {
 
   private startSelectedMode(mode: GamblingSubMode): void {
     this.mode = mode;
-    const durationMs = mode === 'turbo_knockout' ? 60_000 : 75_000;
+    const baseMs = mode === 'turbo_knockout' ? 60_000 : 75_000;
+    const durationMs = Math.round(baseMs * this.timerMultiplier);
     this.phase = 'countdown';
     this.schedule(2400, () => {
       this.phase = 'playing';

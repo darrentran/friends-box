@@ -9,6 +9,8 @@ import {
   useCountdownMs,
 } from './newGameShared';
 import { playSfx } from '../lib/audio';
+import { triggerHaptic } from '../lib/haptics';
+import { FullscreenToggleButton } from '../components/PartyEffects';
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -59,6 +61,7 @@ export function DinoRunHostView({
 
   const aliveCount = game.players.filter((p) => p.alive).length;
   const leaderDist = Math.max(100, ...game.players.map((p) => p.distance));
+  const isDense = game.players.length > 8;
 
   return (
     <section className="w-full max-w-5xl mx-auto flex flex-col gap-4 animate-pop-in">
@@ -85,27 +88,43 @@ export function DinoRunHostView({
           </p>
         </div>
       ) : (
-        <div className="arcade-panel rounded-3xl p-5 flex flex-col gap-3">
+        <div
+          className={`arcade-panel rounded-3xl ${
+            isDense ? 'p-4 grid grid-cols-1 lg:grid-cols-2 gap-2' : 'p-5 flex flex-col gap-3'
+          }`}
+        >
           {game.players.map((p, idx) => {
             const pct = Math.min(100, Math.round((p.distance / leaderDist) * 100));
             return (
               <div
                 key={p.playerId}
-                className={`rounded-2xl p-3.5 border transition-all ${
+                className={`rounded-2xl border transition-all ${
+                  isDense ? 'p-2.5' : 'p-3.5'
+                } ${
                   p.alive
                     ? 'bg-[#17281C]/90 border-[#A3E635]/45'
                     : 'bg-[#1A162F]/70 border-white/10 opacity-70'
                 }`}
               >
-                <div className="flex items-center justify-between gap-3 mb-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="font-display text-lg font-bold text-[#FFC947] w-6">
+                <div className={`flex items-center justify-between gap-2 ${isDense ? 'mb-1.5' : 'mb-2'}`}>
+                  <div className={`flex items-center min-w-0 ${isDense ? 'gap-2' : 'gap-2.5'}`}>
+                    <span
+                      className={`font-display font-bold text-[#FFC947] shrink-0 ${
+                        isDense ? 'text-sm w-5' : 'text-lg w-6'
+                      }`}
+                    >
                       #{idx + 1}
                     </span>
-                    <AvatarArt avatarId={p.avatarId} size={34} className="rounded-xl shrink-0" />
-                    <span className="font-bold text-white truncate">{p.name}</span>
+                    <AvatarArt
+                      avatarId={p.avatarId}
+                      size={isDense ? 28 : 34}
+                      className="rounded-xl shrink-0"
+                    />
+                    <span className={`font-bold text-white truncate ${isDense ? 'text-xs' : 'text-sm'}`}>
+                      {p.name}
+                    </span>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase shrink-0 ${
                         p.alive
                           ? 'bg-[#A3E635]/20 text-[#A3E635]'
                           : 'bg-[#FF5C8A]/20 text-[#FF5C8A]'
@@ -114,11 +133,15 @@ export function DinoRunHostView({
                       {p.alive ? '🦖 Running' : '💥 Crashed'}
                     </span>
                   </div>
-                  <div className="font-display text-xl font-bold text-white shrink-0">
+                  <div
+                    className={`font-display font-bold text-white shrink-0 ${
+                      isDense ? 'text-base' : 'text-xl'
+                    }`}
+                  >
                     {p.distance.toLocaleString()}m
                   </div>
                 </div>
-                <div className="h-3 w-full rounded-full bg-black/40 overflow-hidden">
+                <div className={`w-full rounded-full bg-black/40 overflow-hidden ${isDense ? 'h-2' : 'h-3'}`}>
                   <div
                     className="h-full rounded-full transition-all duration-300"
                     style={{
@@ -142,6 +165,7 @@ export function DinoRunPlayerView({
   onVipBackToVoting,
 }: PlayerMinigameProps) {
   const game = room.dinoRun;
+  const remainingMs = useCountdownMs(game?.phaseEndsAt ?? 0, game?.serverNow ?? Date.now());
   const myState = game?.players.find((p) => p.playerId === me.id) ?? null;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [localDist, setLocalDist] = useState(0);
@@ -179,11 +203,17 @@ export function DinoRunPlayerView({
     const obstacles: Obstacle[] = [];
 
     let nextMilestone = 250;
+    let jumpBufferUntil = 0;
     jumpRef.current = () => {
       if (!alive) return;
       if (dinoY <= 1) {
         vy = 520;
+        jumpBufferUntil = 0;
         playSfx('jump');
+        triggerHaptic('light');
+      } else {
+        // 110ms jump input buffer so tapping right before landing triggers immediately
+        jumpBufferUntil = performance.now() + 110;
       }
     };
     duckRef.current = (down: boolean) => {
@@ -225,15 +255,22 @@ export function DinoRunPlayerView({
         if (distance >= nextMilestone) {
           nextMilestone += 250;
           playSfx('correct');
+          triggerHaptic('success');
         }
         groundOffset = (groundOffset + speed * dt) % 24;
 
         // Physics
         vy -= 1480 * dt;
         dinoY += vy * dt;
-        if (dinoY < 0) {
+        if (dinoY <= 0) {
           dinoY = 0;
           vy = 0;
+          if (jumpBufferUntil > now) {
+            vy = 520;
+            jumpBufferUntil = 0;
+            playSfx('jump');
+            triggerHaptic('light');
+          }
         }
 
         // Spawn obstacles deterministically
@@ -242,9 +279,11 @@ export function DinoRunPlayerView({
           const r = rand();
           let obs: Obstacle;
           if (distance > 180 && r > 0.72) {
-            // Flying pterodactyl (high or mid)
-            const high = rand() > 0.45;
-            obs = { x: W + 20, w: 30, h: 18, y: high ? 32 : 12, kind: 'ptero' };
+            // Flying pterodactyl:
+            // - mid-high (y: 22): hits standing dino (top=32 > 25), safely cleared by ducking (top=18 < 25)!
+            // - ground-skimming (y: 4): jump over it!
+            const duckable = rand() > 0.35;
+            obs = { x: W + 20, w: 30, h: 16, y: duckable ? 22 : 4, kind: 'ptero' };
           } else if (r > 0.4) {
             obs = { x: W + 20, w: 26, h: 36, y: 0, kind: 'cactus_l' };
           } else {
@@ -398,14 +437,22 @@ export function DinoRunPlayerView({
 
   return (
     <div className="w-full max-w-md mx-auto flex flex-col gap-3 select-none">
-      <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between text-xs font-extrabold">
+      <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between text-xs font-extrabold gap-2">
         <span className="text-[#A3E635]">🦖 DINO RUN</span>
-        <span className="text-white">{localDist.toLocaleString()}m</span>
+        <div className="flex items-center gap-2">
+          <span className="text-white">{localDist.toLocaleString()}m</span>
+          <FullscreenToggleButton preferLandscape />
+        </div>
       </div>
 
       {game.phase === 'countdown' ? (
-        <div className="arcade-panel rounded-3xl p-10 text-center font-display text-3xl font-bold text-[#A3E635]">
-          Get ready to jump!
+        <div className="arcade-panel rounded-3xl p-10 text-center">
+          <div className="text-xs font-extrabold uppercase tracking-wider text-[#A3E635]">
+            Get ready to jump!
+          </div>
+          <div className="font-display text-6xl font-bold text-white mt-2">
+            {Math.max(1, Math.ceil(remainingMs / 1000))}
+          </div>
         </div>
       ) : (
         <>
@@ -424,14 +471,15 @@ export function DinoRunPlayerView({
                 onPointerDown={() => duckRef.current(true)}
                 onPointerUp={() => duckRef.current(false)}
                 onPointerLeave={() => duckRef.current(false)}
-                className="btn-tactile btn-secondary rounded-2xl py-6 text-lg font-extrabold"
+                onPointerCancel={() => duckRef.current(false)}
+                className="btn-tactile btn-secondary rounded-2xl py-6 text-lg font-extrabold touch-none"
               >
                 ⬇ DUCK
               </button>
               <button
                 type="button"
                 onPointerDown={() => jumpRef.current()}
-                className="btn-tactile btn-primary-mint rounded-2xl py-6 text-lg font-extrabold"
+                className="btn-tactile btn-primary-mint rounded-2xl py-6 text-lg font-extrabold touch-none"
               >
                 ⬆ JUMP
               </button>

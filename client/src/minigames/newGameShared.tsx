@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   AvatarId,
   GamblingSubMode,
@@ -12,6 +12,7 @@ import {
 } from '../lib/socket';
 import { AvatarArt } from '../components/AvatarArt';
 import { playSfx } from '../lib/audio';
+import { triggerHaptic } from '../lib/haptics';
 
 export function usePrivateMinigameState<T extends MinigamePrivateState>(
   minigameId: T['minigameId']
@@ -41,18 +42,24 @@ export function emitMinigameAction(
     if (res && !silentActions.has(action)) {
       if (!res.ok) {
         playSfx('wrong');
+        triggerHaptic('error');
       } else {
         const d = res.data ?? {};
         if (action === 'reveal') {
           playSfx(d.hitMine ? 'bomb' : 'gem');
+          triggerHaptic(d.hitMine ? 'heavy' : 'success');
         } else if (action === 'cashout' || action === 'bail') {
           playSfx('cashout');
+          triggerHaptic('success');
         } else if (action === 'crash') {
           playSfx('bomb');
+          triggerHaptic('heavy');
         } else if (action === 'start') {
           playSfx('launch');
+          triggerHaptic('medium');
         } else if (action === 'hit' || action === 'double') {
           playSfx('card');
+          triggerHaptic('light');
         } else if (
           action === 'bet' ||
           action === 'start_board' ||
@@ -61,14 +68,25 @@ export function emitMinigameAction(
           action === 'all_in'
         ) {
           playSfx('chip');
+          triggerHaptic(action === 'all_in' ? 'heavy' : 'light');
         } else if (typeof d.correct === 'boolean') {
           playSfx(d.correct ? 'correct' : 'wrong');
+          triggerHaptic(d.correct ? 'success' : 'error');
         } else if (d.solved === true) {
           playSfx('correct');
-        } else if (action === 'set_mode' || action === 'extend_clip' || action === 'next_book') {
+          triggerHaptic('success');
+        } else if (action === 'set_mode' || action === 'extend_clip' || action === 'next_book' || action === 'set_deck' || action === 'set_pack' || action === 'random_prompt') {
           playSfx('click');
+          triggerHaptic('light');
+        } else if (action === 'wager') {
+          playSfx('chip');
+          triggerHaptic('medium');
+        } else if (action === 'aim') {
+          playSfx('lock');
+          triggerHaptic('medium');
         } else {
           playSfx('lock');
+          triggerHaptic('light');
         }
       }
     }
@@ -82,24 +100,65 @@ export function emitMinigamePlayAgain(): void {
 }
 
 export function useCountdownMs(phaseEndsAt: number, serverNow: number): number {
-  const [offset] = useState(() => serverNow - Date.now());
-  const [remaining, setRemaining] = useState(() =>
-    Math.max(0, phaseEndsAt - (Date.now() + offset))
-  );
+  const offsetRef = useRef<number>(serverNow - Date.now());
+  const lastServerNowRef = useRef<number>(serverNow);
+  if (lastServerNowRef.current !== serverNow) {
+    lastServerNowRef.current = serverNow;
+    offsetRef.current = serverNow - Date.now();
+  }
+  const [, setTick] = useState(0);
 
   useEffect(() => {
-    const tick = () => {
-      const estServerNow = Date.now() + (serverNow - Date.now());
-      setRemaining(Math.max(0, phaseEndsAt - estServerNow));
-    };
-    tick();
+    if (phaseEndsAt <= 0) return;
     const id = setInterval(() => {
-      setRemaining((prev) => Math.max(0, prev - 100));
+      setTick((t) => (t + 1) % 1_000_000);
     }, 100);
     return () => clearInterval(id);
-  }, [phaseEndsAt, serverNow]);
+  }, [phaseEndsAt]);
 
-  return remaining;
+  if (phaseEndsAt <= 0) return 0;
+  return Math.max(0, phaseEndsAt - (Date.now() + offsetRef.current));
+}
+
+export function PhoneTimerPill({
+  phaseEndsAt,
+  serverNow,
+  urgentSec = 5,
+}: {
+  phaseEndsAt: number;
+  serverNow: number;
+  urgentSec?: number;
+}) {
+  const remainingMs = useCountdownMs(phaseEndsAt, serverNow);
+  if (phaseEndsAt <= serverNow && remainingMs <= 0) return null;
+  const secs = Math.max(0, Math.ceil(remainingMs / 1000));
+  const urgent = secs > 0 && secs <= urgentSec;
+  return (
+    <span
+      className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums border ${
+        urgent
+          ? 'bg-[#FF5C8A]/25 border-[#FF5C8A]/60 text-[#FF9CB8] animate-pulse'
+          : 'bg-white/10 border-white/15 text-[#FFC947]'
+      }`}
+    >
+      ⏱ {secs}s
+    </span>
+  );
+}
+
+/** Deduplicates preset bet amounts so low-bankroll or high-min-bet rounds never show duplicate chips. */
+export function dedupeWagerPresets(
+  candidates: Array<{ label: string; amount: number }>
+): Array<{ label: string; amount: number }> {
+  const seen = new Set<number>();
+  const out: Array<{ label: string; amount: number }> = [];
+  for (const item of candidates) {
+    const amt = Math.max(1, Math.round(item.amount));
+    if (seen.has(amt)) continue;
+    seen.add(amt);
+    out.push({ label: item.label, amount: amt });
+  }
+  return out;
 }
 
 export function PlayingCardView({
@@ -121,7 +180,7 @@ export function PlayingCardView({
   if (faceDown || !card) {
     return (
       <div
-        className={`${dims} bg-gradient-to-br from-[#3B2F7F] to-[#1D1742] border-2 border-[#7C6EE6]/60 shadow-md flex items-center justify-center font-display font-bold text-[#FFC947] select-none`}
+        className={`${dims} animate-card-deal bg-gradient-to-br from-[#3B2F7F] to-[#1D1742] border-2 border-[#7C6EE6]/60 shadow-md flex items-center justify-center font-display font-bold text-[#FFC947] select-none`}
       >
         ★
       </div>
@@ -140,7 +199,7 @@ export function PlayingCardView({
 
   return (
     <div
-      className={`${dims} bg-white border-2 border-[#1A1533] shadow-lg flex flex-col items-center justify-center font-display font-extrabold select-none ${
+      className={`${dims} animate-card-deal bg-white border-2 border-[#1A1533] shadow-lg flex flex-col items-center justify-center font-display font-extrabold select-none ${
         isRed ? 'text-[#E11D48]' : 'text-[#18181B]'
       }`}
     >
@@ -213,8 +272,21 @@ export function HostGameOverPodium({
   onBackToLobby: () => void;
 }) {
   const winners = rows.filter((r) => winnerIds.includes(r.playerId));
+  const isDense = rows.length > 6;
+  const winnerBannerText =
+    winners.length > 3
+      ? `${winners
+          .slice(0, 3)
+          .map((w) => w.name)
+          .join(', ')} +${winners.length - 3} more`
+      : winners.map((w) => w.name).join(' & ');
+
   return (
-    <div className="w-full max-w-4xl mx-auto arcade-panel rounded-3xl p-6 sm:p-8 text-center flex flex-col gap-5 animate-pop-in">
+    <div
+      className={`w-full ${
+        isDense ? 'max-w-6xl' : 'max-w-4xl'
+      } mx-auto arcade-panel rounded-3xl p-5 sm:p-7 text-center flex flex-col gap-4 sm:gap-5 animate-pop-in`}
+    >
       <div>
         <span
           className="inline-block rounded-full px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider"
@@ -225,7 +297,7 @@ export function HostGameOverPodium({
         <h2 className="font-display text-3xl sm:text-5xl font-bold text-white mt-2 mb-0">
           {winners.length > 0 ? (
             <>
-              🏆 <span className="text-[#FFC947]">{winners.map((w) => w.name).join(' & ')}</span>{' '}
+              🏆 <span className="text-[#FFC947]">{winnerBannerText}</span>{' '}
               {winners.length > 1 ? 'TIE!' : 'WINS!'}
             </>
           ) : (
@@ -234,29 +306,55 @@ export function HostGameOverPodium({
         </h2>
       </div>
 
-      <div className="flex flex-col gap-2 text-left">
+      <div
+        className={
+          isDense
+            ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-left max-h-[46vh] overflow-y-auto pr-1'
+            : 'flex flex-col gap-2 text-left'
+        }
+      >
         {rows.map((r, i) => {
           const isWinner = winnerIds.includes(r.playerId);
           return (
             <div
               key={r.playerId}
-              className={`rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border ${
+              className={`rounded-2xl flex items-center justify-between border ${
+                isDense ? 'px-3 py-2 gap-2' : 'px-4 py-3 gap-3'
+              } ${
                 isWinner
                   ? 'bg-[#FFC947]/15 border-[#FFC947]/60'
                   : 'bg-[#16132E]/90 border-white/10'
               }`}
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="font-display text-lg font-bold w-7 text-center text-[#FFC947]">
+              <div className={`flex items-center min-w-0 ${isDense ? 'gap-2' : 'gap-3'}`}>
+                <span
+                  className={`font-display font-bold text-center text-[#FFC947] shrink-0 ${
+                    isDense ? 'text-sm w-6' : 'text-lg w-7'
+                  }`}
+                >
                   {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`}
                 </span>
-                <AvatarArt avatarId={r.avatarId} size={38} className="rounded-xl shrink-0" />
+                <AvatarArt
+                  avatarId={r.avatarId}
+                  size={isDense ? 28 : 38}
+                  className="rounded-xl shrink-0"
+                />
                 <div className="min-w-0">
-                  <div className="font-bold text-white truncate">{r.name}</div>
-                  {r.subtext && <div className="text-xs text-[#A59FCE]">{r.subtext}</div>}
+                  <div className={`font-bold text-white truncate ${isDense ? 'text-xs sm:text-sm' : ''}`}>
+                    {r.name}
+                  </div>
+                  {r.subtext && (
+                    <div className={`text-[#A59FCE] truncate ${isDense ? 'text-[10px]' : 'text-xs'}`}>
+                      {r.subtext}
+                    </div>
+                  )}
                 </div>
               </div>
-              <div className="font-display text-xl font-bold text-[#2CEAA3] shrink-0">
+              <div
+                className={`font-display font-bold text-[#2CEAA3] shrink-0 ${
+                  isDense ? 'text-sm sm:text-base' : 'text-xl'
+                }`}
+              >
                 {r.headline}
               </div>
             </div>
