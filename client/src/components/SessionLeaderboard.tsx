@@ -180,6 +180,7 @@ interface SessionLeaderboardPanelProps {
   showModeTabs?: boolean;
   showHistory?: boolean;
   defaultTab?: LeaderboardTab;
+  refreshNonce?: number;
 }
 
 const RECORD_META: Array<{
@@ -208,6 +209,7 @@ export function SessionLeaderboardPanel({
   showModeTabs = true,
   showHistory = true,
   defaultTab = 'current',
+  refreshNonce = 0,
 }: SessionLeaderboardPanelProps) {
   const [tab, setTab] = useState<LeaderboardTab>(defaultTab);
   const [hallOfFame, setHallOfFame] = useState<HallOfFameData | null>(null);
@@ -243,7 +245,7 @@ export function SessionLeaderboardPanel({
     return () => {
       cancelled = true;
     };
-  }, [tab, room.session.gamesCompleted]);
+  }, [tab, room.session.gamesCompleted, refreshNonce]);
 
   const entries: SessionLeaderboardEntry[] =
     tab === 'hall_of_fame'

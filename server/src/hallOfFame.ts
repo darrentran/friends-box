@@ -173,4 +173,24 @@ export class HallOfFameService {
       records,
     };
   }
+
+  reset(): void {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    this.data = {
+      updatedAt: Date.now(),
+      players: {},
+      records: {},
+    };
+    if (!this.persist) return;
+    try {
+      const dir = path.dirname(this.filePath);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2), 'utf8');
+    } catch {
+      // Ignore non-fatal disk write failures
+    }
+  }
 }

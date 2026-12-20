@@ -1291,6 +1291,30 @@ export class RoomManager {
     return { ok: true, room: this.toPublicState(room) };
   }
 
+  clearLeaderboards(
+    code: string,
+    scope: 'current' | 'all' = 'all'
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+
+    room.session.standings.clear();
+    room.session.history = [];
+    room.session.gamesCompleted = 0;
+    room.session.playedMinigameIds = [];
+    room.session.currentGameRecorded = false;
+    room.modeLeaderboards.blitz.clear();
+    room.modeLeaderboards.full.clear();
+    room.modeLeaderboards.unlimited.clear();
+
+    if (scope === 'all') {
+      this.hallOfFame.reset();
+    }
+
+    room.lastActivityAt = Date.now();
+    return { ok: true, room: this.toPublicState(room) };
+  }
+
   startSession(
     code: string,
     overrideMode?: string

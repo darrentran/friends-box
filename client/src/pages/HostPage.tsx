@@ -57,6 +57,8 @@ export function HostPage({ onNavigate }: HostPageProps) {
   const [creating, setCreating] = useState<boolean>(true);
   const [showLeaderboardModal, setShowLeaderboardModal] = useState<boolean>(false);
   const [leaderboardDefaultTab, setLeaderboardDefaultTab] = useState<LeaderboardTab>('current');
+  const [leaderboardRefreshNonce, setLeaderboardRefreshNonce] = useState<number>(0);
+  const [confirmClearLb, setConfirmClearLb] = useState<boolean>(false);
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
   const [showRulesModal, setShowRulesModal] = useState<boolean>(false);
   const [voteFilter, setVoteFilter] = useState<VoteCategoryFilter>('all');
@@ -246,6 +248,22 @@ export function HostPage({ onNavigate }: HostPageProps) {
     playSfx('click');
     getSocket().emit('host:skip_round', (res) => {
       if (res && !res.ok) setStatusError(res.error);
+    });
+  }
+
+  function handleClearLeaderboards() {
+    if (!confirmClearLb) {
+      setConfirmClearLb(true);
+      return;
+    }
+    playSfx('click');
+    setConfirmClearLb(false);
+    getSocket().emit('host:clear_leaderboards', { scope: 'all' }, (res) => {
+      if (res && !res.ok) {
+        setStatusError(res.error);
+        return;
+      }
+      setLeaderboardRefreshNonce((n) => n + 1);
     });
   }
 
@@ -958,29 +976,49 @@ export function HostPage({ onNavigate }: HostPageProps) {
           role="dialog"
           aria-modal="true"
           className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowLeaderboardModal(false)}
+          onClick={() => {
+            setConfirmClearLb(false);
+            setShowLeaderboardModal(false);
+          }}
         >
           <div
             className="arcade-panel rounded-3xl p-5 sm:p-6 w-full max-w-4xl max-h-[85dvh] overflow-y-auto animate-pop-in"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <h2 className="font-display text-2xl sm:text-3xl font-bold text-white m-0">
                 🏆 <span className="text-[#FFC947]">LEADERBOARD</span>
               </h2>
-              <button
-                type="button"
-                onClick={() => setShowLeaderboardModal(false)}
-                className="btn-tactile btn-secondary rounded-xl px-3.5 py-1.5 text-xs"
-              >
-                Close ✕
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleClearLeaderboards}
+                  className={`btn-tactile rounded-xl px-3.5 py-1.5 text-xs ${
+                    confirmClearLb
+                      ? 'bg-[#FF5C8A] text-white border-[#FF5C8A]'
+                      : 'btn-secondary text-[#FFB5CA]'
+                  }`}
+                >
+                  {confirmClearLb ? 'Confirm Clear All?' : 'Clear All 🗑️'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmClearLb(false);
+                    setShowLeaderboardModal(false);
+                  }}
+                  className="btn-tactile btn-secondary rounded-xl px-3.5 py-1.5 text-xs"
+                >
+                  Close ✕
+                </button>
+              </div>
             </div>
             <SessionLeaderboardPanel
               room={room}
               showModeTabs
               showHistory
               defaultTab={leaderboardDefaultTab}
+              refreshNonce={leaderboardRefreshNonce}
             />
           </div>
         </div>

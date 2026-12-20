@@ -524,6 +524,10 @@ export interface ClientToServerEvents {
     ack?: (res: AckResponse) => void
   ) => void;
   'host:reset_votes': (ack?: (res: AckResponse) => void) => void;
+  'host:clear_leaderboards': (
+    payload?: { scope?: 'current' | 'all' },
+    ack?: (res: AckResponse) => void
+  ) => void;
   'host:kick_player': (
     payload: { playerId: string },
     ack?: (res: AckResponse) => void

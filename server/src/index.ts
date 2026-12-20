@@ -77,6 +77,11 @@ app.get('/api/hall-of-fame', (_req, res) => {
   res.json({ ok: true, data: rooms.hallOfFame.getSnapshot() });
 });
 
+app.post('/api/hall-of-fame/reset', (_req, res) => {
+  rooms.hallOfFame.reset();
+  res.json({ ok: true, data: rooms.hallOfFame.getSnapshot() });
+});
+
 app.get('/api/poke-price/lookup', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q : '';
   const rawKind = typeof req.query.kind === 'string' ? req.query.kind : undefined;
@@ -311,6 +316,22 @@ io.on('connection', (socket) => {
       return;
     }
     const result = rooms.resetVotes(binding.code);
+    if (!result.ok) {
+      ack?.({ ok: false, error: result.error });
+      return;
+    }
+    broadcastState(binding.code);
+    ack?.({ ok: true, data: {} });
+  });
+
+  socket.on('host:clear_leaderboards', (payload, ack) => {
+    const binding = rooms.getBinding(socket.id);
+    if (!binding || binding.role !== 'host') {
+      ack?.({ ok: false, error: 'Only the host can clear leaderboards.' });
+      return;
+    }
+    const scope = payload?.scope === 'current' ? 'current' : 'all';
+    const result = rooms.clearLeaderboards(binding.code, scope);
     if (!result.ok) {
       ack?.({ ok: false, error: result.error });
       return;
